@@ -2,98 +2,130 @@
 
 ## Extension Overview
 
-Suwatte extensions are self-contained JavaScript bundles distributed with the `.stt` file extension. Each `.stt` file encapsulates a source's scraping/API logic, metadata, and configuration.
+Suwatte extensions are compiled JavaScript bundles distributed with the `.stt` extension. Unlike Mihon APKs (native Android DEX bytecode), Suwatte extensions are platform-independent JavaScript programs designed to run inside an embedded JS engine (JavaScriptCore on iOS/macOS, or QuickJS in `suwatte-kit`).
 
 ---
 
 ## Extension Structure
 
-A Suwatte extension repository typically contains:
-- **`sources.json`** (v7) or **`runners.json`** (v5/v6) — Catalog manifest listing all available sources/variants.
-- **`sources/<path>.stt`** (or **`runners/<path>.stt`**) — Compiled JavaScript bundle for each source.
-- **`assets/<thumbnail>`** — Optional source icon/thumbnail image.
+A compiled `.stt` file is a self-contained IIFE/CommonJS bundle. Depending on which Suwatte SDK era built it, it contains:
+
+1. **Optional Leading Directives**:
+   - `"use httpclient";` — Standard HTTP-based extension.
+   - `"use webkit";` — Extension that requires native WebView evaluation (`globalThis.WebView`).
+2. **Bundled Dependencies**: Helper modules, constants, parsers, GraphQL queries, and polyfills (e.g., `process` / `Buffer` shims from `esbuild`).
+3. **External `require()` Calls** (primarily in legacy Browserify bundles): `cheerio`, `moment`, `he`, `crypto-js`, `@suwatte/daisuke`.
+4. **Exported Entry Point**: Either `SourcePackage` (v7) or `STTPackage` (v5/v6).
 
 ---
 
 ## Extension Package
 
-When evaluated in QuickJS, `.stt` bundles expose one of two global package objects:
+`SuwatteJsRuntime` resolves the active delegate from `DELEGATE_BOOTSTRAP_JS` in this priority order:
 
-1. **`SourcePackage`** (Modern `@suwatte/toolchain` / v7 bundles, bundled with `esbuild`).
-2. **`STTPackage`** (Legacy `@suwatte/daisuke` / v5–v6 bundles, bundled with `browserify`).
-
-Both formats are automatically detected and supported by `SuwatteJsRuntime`.
+```js
+var __sk_delegate = (typeof SourcePackage !== 'undefined' && typeof SourcePackage.bootstrap === 'function')
+    ? SourcePackage.bootstrap()
+    : ((typeof STTPackage !== 'undefined' && STTPackage.Target)
+        ? __sk_createLegacyAdapter(STTPackage.Target)
+        : {});
+```
 
 ---
 
 ## SourcePackage
 
-Modern `.stt` bundles begin with an optional runtime directive (`"use httpclient";` or `"use webkit";`) and assign a global `SourcePackage` object:
+Modern `@suwatte/toolchain` extensions assign a global `SourcePackage` object:
 
 ```js
 "use httpclient";
 var global = globalThis, SourcePackage = (() => {
-  // ...
+  // ... bundled TypeScript modules ...
   return {
-    SourceMetadata: { id: "en.ldez.mangahub", name: "MangaHub", version: 1.6, ... },
-    SourceConfiguration: { ... },
-    bootstrap: function() { return new MangaHub(); }
+    SourceMetadata: {
+      id: "en.ldez.mangahub",
+      name: "MangaHub",
+      version: 1.6,
+      website: "https://mangahub.io",
+      languages: ["en"],
+      rating: 2,
+      thumbnail: "mangahub.jxl"
+    },
+    SourceConfiguration: null,
+    bootstrap: function() {
+      return new MangaHub(); // instantiated with optional variant args
+    }
   };
 })();
 ```
 
-`SuwatteJsRuntime` strips leading `"use ..."` directives before evaluation and invokes `SourcePackage.bootstrap()` to obtain the active `Delegate` instance.
+When `SourcePackage.bootstrap()` is called, it returns an instance of the source's `Delegate` class.
 
 ---
 
 ## Delegate Interface
 
-In `@suwatte/toolchain`, a source class implements `Delegate`. `SuwatteJsRuntime` supports:
+Modern v7 sources implement `@suwatte/toolchain`'s `Delegate` interface. `SuwatteJsRuntime` supports the following methods:
 
-| Method | Purpose |
-| :--- | :--- |
-| `getConfiguration()` | Image referer, URL hosts, endpoints |
-| `getSetupState()` | Whether the source is ready (e.g. login/config check) |
-| `getHomePage()` | Home feeds (`HomePageFeed` list) |
-| `getItemList(request, page)` | Paged items for a feed/list |
-| `getItemPage(key, page)` | Multi-section item pages |
-| `getPageSectionItems(sectionKey, pageKey)` | Lazy-loaded page section items |
-| `getSearchResults(request, page)` | Keyword + filter + sort search |
-| `getSearchFilters()` | Dynamic search filters (`toggle`, `picker`, `select`, `text`) |
-| `getSortOptions()` | Available sort keys and ordering behavior |
-| `getSearchScopes()` / `getSearchOptions(scopeId)` | Scoped search definitions |
-| `getContent(contentId)` | Full title details, tags, credits, and optional chapters |
-| `getChapters(contentId)` | Chapter list for a title |
-| `getChapterPages(contentId, chapterId)` | Image pages for manga/comic chapters |
-| `getChapterText(contentId, chapterId)` | HTML/plain-text body for novel chapters |
-| `willRequestImage(request)` | Per-image URL/header rewriting before download |
+| Delegate Method | Required | Description |
+| :--- | :--- | :--- |
+| `getConfiguration()` | Optional | Returns `{ imageReferer, endpoint, useClientForImageRequests, urlHosts }`. |
+| `getSetupState()` | Optional | Returns `{ ready: boolean, message?: string }`. |
+| `getHomePage()` | Optional | Returns `{ feeds: HomePageFeed[] }`. |
+| `getItemList(request, page)` | Optional | Returns `{ total?, isLastPage, items }`. |
+| `getItemPage(key, page)` | Optional | Returns `{ sections, isLastPage }`. |
+| `getPageSectionItems(sectionKey, pageKey)` | Optional | Returns `Item[]` for lazy sections. |
+| `getSearchResults(request, page)` | Core | Returns `{ total?, isLastPage, items }`. |
+| `getSortOptions()` | Optional | Returns `{ options: LabeledOption[], disableOrdering? }`. |
+| `getSearchFilters()` | Optional | Returns `SearchFilter[]` (`PropWrapper` or normalized `{ type, props }`). |
+| `getSearchScopes()` | Optional | Returns `{ defaultScopeId, scopes }`. |
+| `getSearchOptions(scopeId)` | Optional | Returns `{ filters?, sortOptions? }` for a scope. |
+| `getContent(contentId)` | Core | Returns full `Content` metadata and optional `chapters`. |
+| `getChapters(contentId)` | Optional | Returns `Chapter[]`. |
+| `getChapterPages(contentId, chapterId)` | Optional | Returns `ChapterPage[]` for image titles. |
+| `getChapterText(contentId, chapterId)` | Optional | Returns `{ format, body }` for `ContentType.NOVEL` titles. |
+| `willRequestImage(request)` | Optional | Mutates `{ url, headers, context }` before image download. |
 
 ---
 
 ## Extension Metadata
 
-Source metadata is declared in `sources.json` / `runners.json` and mirrored on `SourcePackage.SourceMetadata` (`id`, `name`, `version`, `website`, `languages`, `rating`, `thumbnail`, `capabilities`, `config`). See [07. Repository System](07-Repository-System) and [10. Models & Data Structures](10-Models-and-Data-Structures) for all fields.
+In a `sources.json` catalog, each extension declares:
+- `id` & `variantId` (e.g. `en.ldez.ehentai`)
+- `sourceId` (shared across language variants, e.g. `ehentai`)
+- `name`, `version`, `website`, `languages`, `rating` (`0..3`)
+- `thumbnail` & `path`
+- `environment` (`"jsc"` or `"source"`)
+- `capabilities` (e.g. `["novels"]`, `["signIn"]`, `["librarySync"]`)
+- `config` (`imageReferer`, `endpoint`, `useClientForImageRequests`, `urlHosts`)
 
 ---
 
 ## Extension Lifecycle
 
-1. **Discovery**: `SuwatteRepoParser.fetchCatalog(repoUrl)` parses `sources.json` or `runners.json`.
-2. **Installation**: `SuwatteKitManager.installFromRemote(source)` downloads the `.stt` file to disk alongside `metadata.json`.
-3. **Instantiation**: `SuwatteKitManager.getOrLoadSource(installed)` creates a `SuwatteJsRuntime`.
-4. **Lazy Bootstrap**: On the first suspend call, QuickJS initializes polyfills, evaluates the `.stt` script, and calls `SourcePackage.bootstrap()` (or wraps `STTPackage.Target`).
-5. **Execution**: Subsequent calls reuse the same VM instance until `runtime.close()` or `manager.uninstall(...)`.
+1. **Fetch**: `SuwatteRepoParser.fetchCatalog(url)` downloads `sources.json` or `runners.json`.
+2. **Install**: `SuwatteKitManager.installFromRemote(source)` writes `source.stt` + `metadata.json` to disk.
+3. **Load**: `SuwatteKitManager.getOrLoadSource(installed)` creates a `SuwatteJsRuntime`.
+4. **Bootstrap**: On the first `suspend` method call, QuickJS initializes polyfills and evaluates the `.stt` bundle.
+5. **Execute**: All `Delegate` calls reuse the warm QuickJS VM.
+6. **Dispose**: `runtime.close()` or `manager.uninstall(id)` / `manager.closeAll()` destroys the VM and thread.
 
 ---
 
 ## Suwatte Toolchain
 
-Modern repositories (such as `ld3z/suwatte-sources`) are authored in TypeScript using `@suwatte/toolchain` and built with `suwatte build`, which compiles each source and its variants into `.stt` bundles and generates `sources.json`.
+`@suwatte/toolchain` (`v1.3.0+`) is the official TypeScript SDK for Suwatte v7 sources:
+- `suwatte build` compiles each source and its language variants via `esbuild` into `dist/sources/*.stt` and emits `dist/sources.json`.
+- `SuwatteKitTest` and `AllSourcesSmokeTest` are tested directly against real `@suwatte/toolchain` builds (such as `ld3z/suwatte-sources`).
 
 ---
 
 ## Compatibility
 
-- **v7 / `@suwatte/toolchain` (`SourcePackage`)**: Full support for `"use httpclient"` sources, and `"use webkit"` sources when a `SuwatteWebViewBridge` is supplied.
-- **v5/v6 / `@suwatte/daisuke` (`STTPackage.Target`)**: Supported via `__sk_createLegacyAdapter` (`getDirectory`, `getDirectoryConfig`, `getSectionsForPage`, `getContent`, `getChapters`, `getChapterData`, `willRequestImage`) with `cheerio`, `moment`, `he`, and `crypto-js` shims.
-- **Unsupported without WebView**: Sources that require `"use webkit"` / `globalThis.WebView` will throw `"WebView runtime is not available"` unless a `SuwatteWebViewBridge` implementation is provided.
+| Extension Format | Support Level | Notes |
+| :--- | :--- | :--- |
+| **`SourcePackage` (`"use httpclient"`)** | Full | Tested across 147 bundles in `ld3z/suwatte-sources` (147/147 bootstrap) and 140 unique sources in `bergelmir.mantton.com`. |
+| **`SourcePackage` (`"use webkit"`)** | Supported with `SuwatteWebViewBridge` | Requires passing a `SuwatteWebViewBridge` implementation (e.g., `AndroidWebViewBridge`). |
+| **`STTPackage.Target` (`runners.json`)** | Supported | Legacy v5/v6 adapter maps `getDirectory`, `getDirectoryConfig`, `getSectionsForPage`, `getContent`, `getChapters`, `getChapterData`, `willRequestImage`. |
+| **Sign-in / Auth Sources** | Runtime supported | Sources requiring login return `setupState.ready = false` or throw auth errors until credentials/tokens are stored. |
+| **Cloudflare / Anti-bot Sites** | Target-dependent | Sites returning HTTP 403/503 challenges require custom cookies/headers or a WebView bridge. |

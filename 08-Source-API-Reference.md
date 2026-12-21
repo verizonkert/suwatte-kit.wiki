@@ -1,82 +1,133 @@
 # 08. Source API Reference
 
-All source methods on `SuwatteJsRuntime` are `suspend` functions and execute safely inside the runtime's QuickJS thread.
+Every method on `SuwatteJsRuntime` is a `suspend` function executed inside the VM's `Mutex` and single-thread QuickJS dispatcher.
 
 ---
 
 ## Home & Discovery
 
-### `getConfiguration(): SuwatteSourceConfiguration`
-Returns source-level settings (`imageReferer`, `endpoint`, `useClientForImageRequests`, `urlHosts`), falling back to catalog config if not implemented.
+### `getConfiguration()`
+```kotlin
+suspend fun getConfiguration(): SuwatteSourceConfiguration
+```
+Calls `delegate.getConfiguration()` (or reads `SourcePackage.SourceConfiguration`), falling back to `sourceInfo.config` from the catalog.
 
-### `getSetupState(): SuwatteSetupState`
-Checks whether the source is ready (`ready: Boolean`, `message: String?`), e.g. whether login credentials are configured.
+### `getSetupState()`
+```kotlin
+suspend fun getSetupState(): SuwatteSetupState
+```
+Calls `delegate.getSetupState()`. Returns `SuwatteSetupState(ready = true)` if the extension does not implement `getSetupState`.
 
-### `getHomePage(): SuwatteHomePage`
-Returns the source's home `feeds: List<SuwatteHomePageFeed>`. Each feed references either a `list: SuwatteItemListRequest` or a custom `page: String`.
+### `getHomePage()`
+```kotlin
+suspend fun getHomePage(): SuwatteHomePage
+```
+Calls `delegate.getHomePage()`. Returns `feeds: List<SuwatteHomePageFeed>`, where each feed provides either:
+- `list: SuwatteItemListRequest` (pass to `getItemList`), or
+- `page: String` (pass to `getItemPage`).
 
-### `getItemList(request: SuwatteItemListRequest, page: Int = 1): SuwattePagedItemList`
-Fetches a paged list of `SuwatteItem`s for a feed key and optional sort selection.
+### `getItemList(request, page)`
+```kotlin
+suspend fun getItemList(request: SuwatteItemListRequest, page: Int = 1): SuwattePagedItemList
+```
+Calls `delegate.getItemList(request, page)` (or `STTPackage.Target.getDirectory` on legacy bundles). `page` is 1-indexed.
 
-### `getItemPage(key: String, page: Int = 1): SuwatteItemPageResponse`
-Fetches multi-section custom pages (`sections: List<SuwatteItemPageSection>`, `isLastPage: Boolean`).
-
-### `getPageSectionItems(sectionKey: String, pageKey: String): List<SuwatteItem>`
-Resolves items for a lazy section on an item page.
+### `getItemPage(key, page)` & `getPageSectionItems(sectionKey, pageKey)`
+```kotlin
+suspend fun getItemPage(key: String, page: Int = 1): SuwatteItemPageResponse
+suspend fun getPageSectionItems(sectionKey: String, pageKey: String): List<SuwatteItem>
+```
+Used by sources whose home feeds point to multi-section `page`s rather than a single `list`.
 
 ---
 
 ## Search
 
-### `getSortOptions(): SuwatteSortOptions`
-Returns available sort options (`options: List<SuwatteLabeledOption>`, `disableOrdering: Boolean`).
+### `getSortOptions()`
+```kotlin
+suspend fun getSortOptions(): SuwatteSortOptions
+```
+Returns `options: List<SuwatteLabeledOption>` and `disableOrdering: Boolean`.
 
-### `getSearchFilters(): List<SuwatteSearchFilter>`
-Returns dynamic search filters of kind `TOGGLE`, `PICKER`, `SELECT` (with optional `exclude`), or `TEXT`.
+### `getSearchFilters()`
+```kotlin
+suspend fun getSearchFilters(): List<SuwatteSearchFilter>
+```
+Normalizes both `@suwatte/toolchain` `PropWrapper` filters (`{ select: { props } }`, `{ picker: { props } }`, `{ toggle: ... }`, `{ text: ... }`) and `{ type, props }` filters into `SuwatteFilterKind` (`TOGGLE`, `PICKER`, `SELECT`, `TEXT`).
 
-### `getSearchScopes(): SuwatteSearchScopes?`
-Returns search scopes (`defaultScopeId`, `scopes`) if the source supports scoped search, or `null`.
+### `getSearchScopes()` & `getSearchOptions(scopeId)`
+```kotlin
+suspend fun getSearchScopes(): SuwatteSearchScopes?
+suspend fun getSearchOptions(scopeId: String): SuwatteSearchOptions
+```
+For sources that support multiple search scopes (e.g., series vs. stacks vs. authors).
 
-### `getSearchOptions(scopeId: String): SuwatteSearchOptions`
-Returns filters and sort options for a specific `scopeId`.
-
-### `getSearchResults(request: SuwatteSearchRequest, page: Int = 1): SuwattePagedItemList`
-Executes search with `query`, `sort`, `filters: Map<String, SuwatteFilterValue>`, and optional `scopeId`.
-
-### `search(query: String, page: Int = 1): SuwattePagedItemList`
-Convenience wrapper for `getSearchResults(SuwatteSearchRequest(query = query), page)`.
+### `getSearchResults(request, page)` & `search(query, page)`
+```kotlin
+suspend fun getSearchResults(request: SuwatteSearchRequest, page: Int = 1): SuwattePagedItemList
+suspend fun search(query: String, page: Int = 1): SuwattePagedItemList
+```
+Serializes `SuwatteFilterValue` entries into the exact JS payload expected by Suwatte:
+- `Toggle(v)` → `boolean`
+- `Picker(id)` → `string`
+- `Text(v)` → `string`
+- `Select(include, exclude)` → `{ include: string[], exclude: string[] }`
 
 ---
 
 ## Content
 
-### `getContent(contentId: String): SuwatteContent`
-Fetches full title metadata: `title`, `coverImage`, `bannerImage`, `artworks`, `webUrl`, `rating`, `status`, `contentType`, `readingMode`, `isStandalone`, `statistics`, `credits`, `summary`, `additionalTitles`, `additionalDetails`, `genres`, `properties`, `collections`, `links`, `chapters`, and `contextJson`.
+### `getContent(contentId)`
+```kotlin
+suspend fun getContent(contentId: String): SuwatteContent
+```
+Fetches full title details: `title`, `coverImage`, `bannerImage`, `artworks`, `webUrl`, `rating`, `status`, `contentType`, `readingMode`, `isStandalone`, `statistics`, `credits`, `summary`, `additionalTitles`, `additionalDetails`, `genres`, `properties`, `collections`, `links`, `chapters`, and `contextJson`.
 
 ---
 
 ## Chapters
 
-### `getChapters(contentId: String): List<SuwatteChapter>`
-Fetches chapters for a title. Note: some sources return chapters directly inside `SuwatteContent.chapters`; check `content.chapters.ifEmpty { runtime.getChapters(contentId) }`.
+### `getChapters(contentId)`
+```kotlin
+suspend fun getChapters(contentId: String): List<SuwatteChapter>
+```
+Fetches the chapter list. Because some sources embed chapters inside `getContent()` and return `[]` from `getChapters()` (or vice versa), always check:
+```kotlin
+val chapters = content.chapters.ifEmpty { runtime.getChapters(contentId) }
+```
 
 ---
 
 ## Chapter Pages
 
-### `getChapterPages(contentId: String, chapterId: String): List<SuwatteChapterPage>`
-Returns image pages (`url`, `b64`, `contextJson`) for manga/manhwa/comic chapters.
+### `getChapterPages(contentId, chapterId)`
+```kotlin
+suspend fun getChapterPages(contentId: String, chapterId: String): List<SuwatteChapterPage>
+```
+Returns ordered image pages (`url`, `b64`, `contextJson`) for manga, manhwa, manhua, and comic chapters.
 
 ---
 
 ## Chapter Text
 
-### `getChapterText(contentId: String, chapterId: String): SuwatteChapterText`
-Returns novel chapter content (`format` — `"html"` or `"plainText"` — and `body`).
+### `getChapterText(contentId, chapterId)`
+```kotlin
+suspend fun getChapterText(contentId: String, chapterId: String): SuwatteChapterText
+```
+Returns `{ format, body }` for `SuwatteContentType.NOVEL` titles (`format` is `"html"` or `"plainText"`).
 
 ---
 
 ## Image Requests
 
-### `resolveImageRequest(imageUrl: String, headers: Map<String, String> = emptyMap(), contextJson: String? = null): SuwatteResolvedImageRequest`
-Runs `willRequestImage(req)` if implemented by the extension and injects `getConfiguration().imageReferer` as `Referer` when missing, returning the final URL and headers to pass to your image loader or downloader.
+### `resolveImageRequest(imageUrl, headers, contextJson)`
+```kotlin
+suspend fun resolveImageRequest(
+    imageUrl: String,
+    headers: Map<String, String> = emptyMap(),
+    contextJson: String? = null
+): SuwatteResolvedImageRequest
+```
+1. Constructs `{ url, headers, context }` and passes it through `delegate.willRequestImage(req)` if defined.
+2. Checks `delegate.getConfiguration().imageReferer` and adds `Referer` if not already present in `req.headers`.
+3. Returns `SuwatteResolvedImageRequest(url, headers)`.

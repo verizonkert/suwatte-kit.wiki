@@ -2,7 +2,7 @@
 
 ## Downloader Overview
 
-`SuwatteChapterDownloader` downloads chapter pages (images) or novel text into a target directory on disk while emitting reactive progress updates via Kotlin `Flow<SuwatteDownloadStatus>`.
+`SuwatteChapterDownloader` provides reactive, coroutine-Flow-based offline downloading for both **image-based chapters** (manga/manhwa/comics) and **text-based chapters** (novels).
 
 ---
 
@@ -13,6 +13,8 @@ class SuwatteChapterDownloader(
     private val httpClient: OkHttpClient = SuwatteJsRuntime.defaultHttpClient
 )
 ```
+
+All flows execute on `Dispatchers.IO` via `.flowOn(Dispatchers.IO)`.
 
 ---
 
@@ -27,12 +29,15 @@ fun downloadChapterPages(
 ): Flow<SuwatteDownloadStatus>
 ```
 
-1. Calls `runtime.getChapterPages(contentId, chapterId)`.
-2. Creates `outputDir` if it does not exist.
-3. For each page:
-   - If `page.b64` is present, decodes Base64 directly to `0001.bin`, `0002.bin`, etc.
-   - Otherwise resolves the URL and headers via `runtime.resolveImageRequest(rawUrl, contextJson = page.contextJson)` and downloads the image with OkHttp.
-4. Saves files zero-padded (`0001.jpg`, `0002.png`, `0003.webp`, etc.).
+Step-by-step execution:
+1. Calls `runtime.getChapterPages(contentId, chapterId)`. If empty, emits `SuwatteDownloadStatus.Error(IOException("No pages returned..."))`.
+2. Creates `outputDir` (`mkdirs()`).
+3. Emits `Downloading(0, total, 0f)`.
+4. For each `page` at `index`:
+   - **Base64 pages (`!page.b64.isNullOrBlank()`)**: Decodes `Base64` bytes to `0001.bin`, `0002.bin`, etc.
+   - **URL pages (`page.url`)**: Resolves final URL + headers via `runtime.resolveImageRequest(rawUrl, contextJson = page.contextJson)`, ensures `User-Agent` is set, and downloads via OkHttp.
+5. Emits `Downloading(index + 1, total, (index + 1).toFloat() / total)`.
+6. Emits `Completed(outputDir, total)`.
 
 ---
 
@@ -47,23 +52,43 @@ fun downloadChapterText(
 ): Flow<SuwatteDownloadStatus>
 ```
 
-Calls `runtime.getChapterText(contentId, chapterId)` and writes UTF-8 output to `outputDir/chapter.html` (when `format == "html"`) or `outputDir/chapter.txt`.
+1. Emits `Downloading(0, 1, 0f)`.
+2. Calls `runtime.getChapterText(contentId, chapterId)`.
+3. Creates `outputDir` and writes `chapter.html` (if `format.equals("html", ignoreCase = true)`) or `chapter.txt` in UTF-8.
+4. Emits `Downloading(1, 1, 1f)` followed by `Completed(outputDir, 1)`.
 
 ---
 
 ## Image Handling
 
-- **Header Injection**: Automatically applies headers returned by `willRequestImage` and `getConfiguration().imageReferer`, plus `SuwatteJsRuntime.DEFAULT_USER_AGENT` if no `User-Agent` is set.
-- **Extension Detection**: Infers file extension (`png`, `webp`, `gif`, `avif`, `jpg`) from the HTTP `Content-Type` header first, falling back to the URL path extension or `jpg`.
+### File Naming
+Pages are zero-padded to 4 digits: `0001.jpg`, `0002.png`, `0003.webp`, etc.
+
+### Extension Detection (`guessExtension`)
+1. Inspects the HTTP `Content-Type` header (`png`, `webp`, `gif`, `avif`, `jpeg`/`jpg`).
+2. Falls back to the URL path extension (stripping `?query` and `#fragment`) if it matches `jpg`, `jpeg`, `png`, `webp`, `gif`, or `avif`.
+3. Defaults to `jpg`.
 
 ---
 
 ## Download Progress
 
-Both download methods run on `Dispatchers.IO` and emit:
-1. Initial `Downloading(0, total, 0f)`
-2. `Downloading(done, total, done.toFloat() / total)` after each page
-3. Final `Completed(outputDir, total)`
+```kotlin
+downloader.downloadChapterPages(runtime, contentId, chapterId, outDir).collect { status ->
+    when (status) {
+        is SuwatteDownloadStatus.Downloading -> {
+            val pct = (status.progress * 100).toInt()
+            println("Page ${status.downloadedPages}/${status.totalPages} ($pct%)")
+        }
+        is SuwatteDownloadStatus.Completed -> {
+            println("Done! Saved ${status.totalPages} items to ${status.outputDir.absolutePath}")
+        }
+        is SuwatteDownloadStatus.Error -> {
+            println("Download failed: ${status.cause.message}")
+        }
+    }
+}
+```
 
 ---
 
@@ -71,9 +96,20 @@ Both download methods run on `Dispatchers.IO` and emit:
 
 ```kotlin
 sealed class SuwatteDownloadStatus {
-    data class Downloading(val downloadedPages: Int, val totalPages: Int, val progress: Float) : SuwatteDownloadStatus()
-    data class Completed(val outputDir: File, val totalPages: Int) : SuwatteDownloadStatus()
-    data class Error(val cause: Throwable) : SuwatteDownloadStatus()
+    data class Downloading(
+        val downloadedPages: Int,
+        val totalPages: Int,
+        val progress: Float
+    ) : SuwatteDownloadStatus()
+
+    data class Completed(
+        val outputDir: File,
+        val totalPages: Int
+    ) : SuwatteDownloadStatus()
+
+    data class Error(
+        val cause: Throwable
+    ) : SuwatteDownloadStatus()
 }
 ```
 
@@ -81,4 +117,4 @@ sealed class SuwatteDownloadStatus {
 
 ## Error Handling
 
-Any exception (empty page list, missing URL/Base64, non-2xx HTTP status, or JS error) is caught and emitted as `SuwatteDownloadStatus.Error(cause)` rather than crashing the flow collector.
+All exceptions inside the download flow (network failures, non-2xx HTTP codes, empty image bodies, missing URL/b64, or JS runtime exceptions) are caught and emitted as `SuwatteDownloadStatus.Error(cause)` rather than terminating the collector with an uncaught exception.

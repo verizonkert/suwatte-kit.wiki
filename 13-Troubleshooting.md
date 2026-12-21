@@ -2,63 +2,59 @@
 
 ## Installation Issues
 
-- **Artifact not found (`com.github.verizonkert:suwatte-kit:0.1.0`)**:
-  Ensure `./gradlew publishToMavenLocal` was run and `mavenLocal()` is listed in `dependencyResolutionManagement.repositories` in `settings.gradle.kts`.
-- **Java version mismatch**:
-  `suwatte-kit` targets Java 17 (`jvmToolchain(17)`). Ensure your project uses JDK 17+.
+| Symptom | Cause | Solution |
+| :--- | :--- | :--- |
+| `Could not find com.github.verizonkert:suwatte-kit:0.1.0` | Artifact not published locally or `mavenLocal()` missing | Run `./gradlew publishToMavenLocal` in `suwatte-kit` and add `mavenLocal()` to `settings.gradle.kts`. |
+| Gradle / Kotlin toolchain error | JDK < 17 | Configure JDK 17+ (`JAVA_HOME` or IDE Gradle JDK). |
 
 ---
 
 ## Runtime Errors
 
-- **`"WebView runtime is not available"`**:
-  The extension uses `"use webkit"` / `globalThis.WebView` (e.g. `comix`, `templescan`). Pass a `SuwatteWebViewBridge` implementation to `SuwatteKitManager` or `SuwatteJsRuntime`.
-- **`Error: Cannot find module '<name>'"`**:
-  The `.stt` bundle calls `require("<name>")` for an unbundled dependency. `suwatte-kit` currently shims `cheerio`, `moment`, `he`, `crypto-js`, and `@suwatte/daisuke`.
-- **Extension-specific data errors (e.g. `not a function` on `.map`)**:
-  Usually caused by an upstream API returning an unexpected payload shape (or missing login) inside the extension's own parser.
+| Error Message | Cause | Solution |
+| :--- | :--- | :--- |
+| `WebView runtime is not available. Update Suwatte to a build that supports source WebView evaluation.` | Source uses `"use webkit"` / `globalThis.WebView` (e.g. `comix`, `templescan`) without a `SuwatteWebViewBridge`. | Provide a `SuwatteWebViewBridge` implementation (such as `AndroidWebViewBridge` on Android) to `SuwatteKitManager` / `SuwatteJsRuntime`. |
+| `Error: Cannot find module '<pkg>'` | Legacy `.stt` calls `require('<pkg>')` for an unshimmed module. | `cheerio`, `moment`, `he`, `crypto-js`, and `@suwatte/daisuke` are built in; add a shim in `RUNTIME_POLYFILLS_JS` if a new module is needed. |
+| `not a function` inside extension's parser | Upstream API returned an unexpected shape (e.g. non-array field passed to `.map()`). | Inspect the JS stack trace line in the `.stt` bundle; usually an upstream site/API change or missing login state. |
 
 ---
 
 ## Extension Loading Errors
 
-- **`Invalid URL` / empty `scriptUrl`**:
-  Check that `SuwatteCatalogSource.scriptUrl` is set when constructing a `SuwatteCatalogSource` manually, or use `SuwatteRepoParser.fetchCatalog(...)`.
-- **`getOrLoadSource(sourceId)` returns `null`**:
-  Verify the extension was installed into `extensionsDir` and both `metadata.json` and `source.stt` exist inside `<extensionsDir>/<sanitizedSourceId>/`.
+- **`getOrLoadSource(sourceId)` returns `null`**: Confirm `metadata.json` and `source.stt` both exist in `<extensionsDir>/<sanitizedSourceId>/`.
+- **Old code still runs after updating `.stt`**: Always update via `manager.installFromRemote(...)` or `manager.installFromScript(...)`, which closes and evicts the cached `SuwatteJsRuntime`.
 
 ---
 
 ## Repository Errors
 
-- **404 fetching `sources.json`**:
-  `SuwatteRepoParser.fetchCatalog(baseUrl)` automatically falls back to `runners.json`. If you pass a direct `.json` URL, ensure the filename (`sources.json` or `runners.json`) matches what the host serves.
+- **404 on `sources.json`**: `SuwatteRepoParser.fetchCatalog(baseUrl)` automatically falls back to `runners.json`. If passing a direct `.json` URL, verify whether the host serves `sources.json` or `runners.json`.
+- **New repository not visible in a multi-repo UI**: Ensure your UI selects or groups by `catalog.baseUrl` rather than concatenating all sources into one ungrouped list.
 
 ---
 
 ## Network Errors
 
-- **HTTP 403 / Cloudflare challenges**:
-  Some target sites block non-browser HTTP clients with Cloudflare or anti-bot rules. You can supply a custom `OkHttpClient` with cookies/headers or use a `SuwatteWebViewBridge` for WebView-enabled sources.
-- **`You are currently logged out.` / `authRequired`**:
-  Sources with `"signIn"` capability require account credentials or session tokens in `ObjectStore` / `SecureStore`.
+- **HTTP 403 / 503 / Cloudflare challenge**: Target site is blocking non-browser requests. Provide a custom `OkHttpClient` with valid cookies/headers or use `SuwatteWebViewBridge`.
+- **`You are currently logged out.` / `authRequired`**: Source requires authentication (e.g. `madokami`). Populate session credentials/tokens in `ObjectStore` / `SecureStore`.
+- **PKIX / Certificate errors (`CertPathValidatorException`)**: Target site's SSL certificate is expired or misconfigured on the remote server.
 
 ---
 
 ## Download Errors
 
-- **403 when loading chapter images**:
-  Always resolve page URLs with `runtime.resolveImageRequest(page.url, contextJson = page.contextJson)` or use `SuwatteChapterDownloader`, which automatically applies `willRequestImage` and `getConfiguration().imageReferer`.
+- **HTTP 403 downloading page images**: Ensure you call `runtime.resolveImageRequest(page.url, contextJson = page.contextJson)` (or use `SuwatteChapterDownloader`), which applies `willRequestImage` and `getConfiguration().imageReferer` (`Referer` header) plus `User-Agent`.
+- **`No pages returned for chapter`**: Check whether the title is a novel (`content.contentType == SuwatteContentType.NOVEL`); novel sources implement `getChapterText` instead of `getChapterPages`.
 
 ---
 
 ## FAQ
 
-**Q: Does `suwatte-kit` work on pure JVM without Android?**
-Yes. The core `suwatte-kit` module is a pure Kotlin/JVM library (`kotlin("jvm")`).
+**Q: Is `suwatte-kit` Android-only?**
+No. The core library is pure Kotlin/JVM (`kotlin("jvm")`) and runs on Android, desktop JVM, and server JVM.
 
-**Q: Does it support both manga/comics and novels?**
-Yes. Use `getChapterPages` / `downloadChapterPages` for image-based titles and `getChapterText` / `downloadChapterText` for `SuwatteContentType.NOVEL` titles.
+**Q: Which Suwatte repositories work out of the box?**
+Any `sources.json` (v7) or `runners.json` (v5/v6) repository — including `ld3z/suwatte-sources`, `bergelmir.mantton.com`, `aegir.mantton.com`, and `plehxh.github.io/mdot-suwa/`.
 
-**Q: Does it support both `sources.json` and `runners.json` repos?**
-Yes. Both v7 (`SourcePackage`) and legacy v5/v6 (`STTPackage.Target`) formats are supported.
+**Q: Why do some text-only sources (like Archive of Our Own) have blank covers?**
+Text/novel works on those sites do not have cover artwork (`coverImage` is empty). Render a fallback placeholder icon when `coverImage.isNullOrBlank()`.

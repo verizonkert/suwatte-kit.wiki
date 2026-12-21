@@ -2,7 +2,7 @@
 
 ## Runtime Overview
 
-`SuwatteJsRuntime` is the core execution engine of `suwatte-kit`. It hosts an isolated QuickJS virtual machine per extension, bridges asynchronous JS Promises to Kotlin `suspend` functions, and exposes all required Suwatte globals.
+`SuwatteJsRuntime` wraps an isolated **QuickJS** virtual machine (`com.dokar.quickjs.QuickJs`) for a single Suwatte extension. Because QuickJS contexts are not thread-safe, every `SuwatteJsRuntime` confines all VM creation, evaluation, and disposal to a dedicated single-thread executor and guards every call with a coroutine `Mutex`.
 
 ---
 
@@ -20,75 +20,77 @@ class SuwatteJsRuntime(
 ) : Closeable
 ```
 
-Each `SuwatteJsRuntime` instance owns:
-- A dedicated single-thread executor (`suwatte-qjs-<sourceId>`) because QuickJS contexts are thread-affine.
-- A `kotlinx.coroutines.sync.Mutex` (`vmMutex`) ensuring serialized access to the VM across concurrent coroutines.
-- Isolated `objectStore` and `secureStore` maps for persistent/session key-value storage.
+### Constructor Parameters
+
+| Parameter | Default | Description |
+| :--- | :--- | :--- |
+| `sourceInfo` | Required | Metadata for the source (`id`, `name`, `config`, etc.). |
+| `scriptContent` | Required | Raw `.stt` JavaScript bundle text. |
+| `httpClient` | `defaultHttpClient` | OkHttpClient used for all `HttpClient` / `NetworkClient` calls. |
+| `objectStore` | `ConcurrentHashMap()` | Backing map for `globalThis.ObjectStore`. |
+| `secureStore` | `ConcurrentHashMap()` | Backing map for `globalThis.SecureStore`. |
+| `isSafeModeEnabled` | `false` | Value returned by `Application.getContentIntent().isSafeModeEnabled`. |
+| `webViewBridge` | `null` | Optional `SuwatteWebViewBridge`; when non-null, installs `globalThis.WebView`. |
 
 ---
 
 ## QuickJS Integration
 
-`suwatte-kit` uses `io.github.dokar3:quickjs-kt:1.1.0`.
-- Host functions are registered via `qjs.function(...)` (synchronous) and `qjs.asyncFunction(...)` (suspending, e.g. HTTP requests on `Dispatchers.IO` and timers via `kotlinx.coroutines.delay`).
-- Promises returned by JS `async` delegate methods are awaited using `CompletableDeferred<String>` callbacks (`__sk_resolve` and `__sk_reject`).
+`SuwatteJsRuntime` uses `io.github.dokar3:quickjs-kt:1.1.0`:
+- **Dispatcher**: `Executors.newSingleThreadExecutor { Thread(r, "suwatte-qjs-${sourceInfo.id}").apply { isDaemon = true } }.asCoroutineDispatcher()`
+- **Synchronization**: `vmMutex.withLock { withContext(vmDispatcher) { ... } }`
+- **Async Host Functions**: Registered via `qjs.asyncFunction(...)` so network calls (`__sk_http`), timers (`__sk_sleep`), and WebView operations (`__sk_wvLoad`, `__sk_wvEval`, `__sk_wvRequest`, `__sk_wvInvalidate`) suspend without blocking the QuickJS thread.
+- **Promise Bridging**: Every JS call is wrapped in an async IIFE that invokes `__sk_resolve(result)` or `__sk_reject(error)` backed by a Kotlin `CompletableDeferred<String>`.
 
 ---
 
 ## Bootstrap Process
 
-On the first call to `runDelegateCall(...)`, `ensureBootstrapped()` performs the following steps once per runtime:
+`ensureBootstrapped()` lazily initializes the VM on the first delegate call:
 
-1. Creates `QuickJs.create(vmDispatcher)`.
-2. Installs `JsoupCheerioBridge` (`globalThis.cheerio`).
-3. Installs native host bindings (`__sk_http`, `__sk_sleep`, `__sk_store*`, `__sk_crypto*`, `__sk_wv*`, `__sk_decodeHtmlEntities`, base64 helpers).
-4. Evaluates `JsoupCheerioBridge.CHEERIO_JS_SHIM`.
-5. Evaluates `RUNTIME_POLYFILLS_JS` (globals: `HttpClient`, `NetworkClient`, `ObjectStore`, `SecureStore`, `Application`, `Crypto`, `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `moment`, `require`, error classes, and optional `WebView`).
-6. Strips leading `"use ..."` directives from `scriptContent` and evaluates the `.stt` bundle.
-7. Evaluates `DELEGATE_BOOTSTRAP_JS` to resolve `__sk_delegate` from `SourcePackage.bootstrap()` or `STTPackage.Target`.
+1. **Create VM**: `QuickJs.create(vmDispatcher)`.
+2. **Install Cheerio Native Bindings**: `JsoupCheerioBridge().install(qjs)` registers `__pb_cheerio_*` functions.
+3. **Install Host Bindings**: `installHostBindings(qjs)` registers HTTP, sleep, store, safe mode, Base64, Crypto, HTML entity decoding, and WebView bindings.
+4. **Evaluate Cheerio JS Shim**: `JsoupCheerioBridge.CHEERIO_JS_SHIM` creates `globalThis.cheerio.load(html)`.
+5. **Evaluate Runtime Polyfills**: `RUNTIME_POLYFILLS_JS` defines `global`/`window`/`self`, `console`, `atob`/`btoa`, `setTimeout`/`setInterval`, `TextEncoder`/`TextDecoder`, `URL`/`URLSearchParams`, `moment`, `crypto-js`, `require()`, `ObjectStore`, `SecureStore`, `Application`, `Crypto`, `HttpHeaders`, `HttpRequest`, `HttpResponse`, `HttpError`, `HttpClient`, `NetworkClient`, error classes, and `WebView` (if `webViewBridge != null`).
+6. **Evaluate Extension Bundle**: Strips leading `"use ..."` directives via regex and evaluates the `.stt` script.
+7. **Evaluate Delegate Bootstrap**: `DELEGATE_BOOTSTRAP_JS` resolves `__sk_delegate` and defines normalization helpers (`__sk_normalizeItem`, `__sk_normalizePagedItemList`, `__sk_normalizeChapter`, `__sk_normalizeContent`, `__sk_normalizeChapterPage`, `__sk_normalizeFilters`).
 
 ---
 
 ## Kotlin Suspend API
 
-All JS delegate calls are exposed as clean Kotlin `suspend` functions on `SuwatteJsRuntime`, returning strongly typed `SuwatteModels` data classes:
-
-- `getConfiguration(): SuwatteSourceConfiguration`
-- `getSetupState(): SuwatteSetupState`
-- `getHomePage(): SuwatteHomePage`
-- `getItemList(request, page): SuwattePagedItemList`
-- `getItemPage(key, page): SuwatteItemPageResponse`
-- `getPageSectionItems(sectionKey, pageKey): List<SuwatteItem>`
-- `getSearchResults(request, page): SuwattePagedItemList`
-- `search(query, page): SuwattePagedItemList`
-- `getSortOptions(): SuwatteSortOptions`
-- `getSearchFilters(): List<SuwatteSearchFilter>`
-- `getSearchScopes(): SuwatteSearchScopes?`
-- `getSearchOptions(scopeId): SuwatteSearchOptions`
-- `getContent(contentId): SuwatteContent`
-- `getChapters(contentId): List<SuwatteChapter>`
-- `getChapterPages(contentId, chapterId): List<SuwatteChapterPage>`
-- `getChapterText(contentId, chapterId): SuwatteChapterText`
-- `resolveImageRequest(imageUrl, headers, contextJson): SuwatteResolvedImageRequest`
+Every JS method returns a normalized JSON string that Kotlin parses into immutable data classes:
+- `__sk_normalizeItem`: Ensures `id`, `title`, `rating`, `context`, etc. are present.
+- `__sk_normalizeChapter`: Normalizes `Date` objects and ISO strings to `dateIso`, `number` defaulting to `-1.0`, and `index`.
+- `__sk_normalizeFilters`: Handles both `@suwatte/toolchain` `PropWrapper` format (`{ select: { props } }`, `{ picker: { props } }`, `{ toggle: ... }`, `{ text: ... }`) and `{ type, props }` format.
 
 ---
 
 ## Runtime Lifecycle
 
-`SuwatteJsRuntime` implements `java.io.Closeable`. Always close runtimes when they are no longer needed (or use `.use { ... }`, or `SuwatteKitManager.closeAll()`):
-
 ```kotlin
-SuwatteJsRuntime(source, script).use { runtime ->
+// Manual lifecycle
+val runtime = SuwatteJsRuntime(source, script)
+try {
     val home = runtime.getHomePage()
+} finally {
+    runtime.close()
+}
+
+// Or via Closeable.use
+SuwatteJsRuntime(source, script).use { runtime ->
+    val results = runtime.search("Solo Leveling")
 }
 ```
 
-Calling `close()` closes the QuickJS instance and shuts down the dedicated `vmDispatcher` executor thread.
+Calling `close()` runs `qjsInstance?.close()`, resets `isBootstrapped = false`, and calls `vmDispatcher.close()` to terminate the daemon thread.
 
 ---
 
 ## Error Handling
 
-- JavaScript exceptions thrown inside `async` delegate methods are caught in the wrapper IIFE and propagated to Kotlin as `RuntimeException` containing both the JS error message and JS stack trace.
-- HTTP status failures inside `HttpClient` throw `HttpError` (or `NetworkError` in `NetworkClient`) inside JS unless `validateStatus` accepts the status code.
-- If a source throws `SourceError`, `ChapterUnavailableError`, `ChapterLockedError`, or `CloudflareError`, the error name and message are preserved in the thrown Kotlin exception.
+When a JS extension throws an error:
+1. The async IIFE catches `e` and calls `__sk_reject((e.message || String(e)) + "\n" + (e.stack || ""))`.
+2. `CompletableDeferred.completeExceptionally(RuntimeException(msg))` rethrows it to the Kotlin caller.
+3. Custom Suwatte error classes (`SourceError`, `ChapterUnavailableError`, `ChapterLockedError`, `CloudflareError`, `NetworkError`, `HttpError`) preserve their `name` and `message` in the resulting exception.

@@ -3,30 +3,49 @@
 ## Basic Example
 
 ```kotlin
-val manager = SuwatteKitManager(File("extensions/suwatte"))
-val catalog = SuwatteRepoParser.fetchCatalog("https://ld3z.github.io/suwatte-sources")
-val installed = manager.installFromRemote(catalog.sources.first())
-val runtime = manager.getOrLoadSource(installed)
+import com.suwattekit.SuwatteKitManager
+import com.suwattekit.SuwatteRepoParser
+import kotlinx.coroutines.runBlocking
+import java.io.File
 
-val home = runtime.getHomePage()
-println("Feeds: ${home.feeds.map { it.title }}")
+fun main() = runBlocking {
+    val manager = SuwatteKitManager(File("extensions/suwatte"))
+    try {
+        val catalog = SuwatteRepoParser.fetchCatalog("https://ld3z.github.io/suwatte-sources")
+        val installed = manager.installFromRemote(catalog.sources.first())
+        val runtime = manager.getOrLoadSource(installed)
+
+        val home = runtime.getHomePage()
+        home.feeds.forEach { feed ->
+            println("Feed: ${feed.title} (id=${feed.id})")
+        }
+    } finally {
+        manager.closeAll()
+    }
+}
 ```
 
 ---
 
 ## Repository Integration
 
-`SuwatteRepoParser.fetchCatalog` works with both `sources.json` and `runners.json` repositories:
+`SuwatteRepoParser.fetchCatalog` supports `sources.json` (v7) and `runners.json` (v5/v6) transparently:
 
 ```kotlin
-val repos = listOf(
+val repoUrls = listOf(
     "https://ld3z.github.io/suwatte-sources",
     "https://bergelmir.mantton.com/sources.json",
     "https://plehxh.github.io/mdot-suwa/",
     "https://aegir.mantton.com/"
 )
 
-val catalogs = repos.map { SuwatteRepoParser.fetchCatalog(it) }
+val catalogs = repoUrls.mapNotNull { url ->
+    runCatching { SuwatteRepoParser.fetchCatalog(url) }.getOrNull()
+}
+
+catalogs.forEach { cat ->
+    println("${cat.listName} (${cat.baseUrl}): ${cat.sources.size} sources")
+}
 ```
 
 ---
@@ -37,15 +56,23 @@ val catalogs = repos.map { SuwatteRepoParser.fetchCatalog(it) }
 val filters = runtime.getSearchFilters()
 val sorts = runtime.getSortOptions()
 
-val request = SuwatteSearchRequest(
-    query = "Solo Leveling",
-    sort = sorts.options.firstOrNull()?.let { SuwatteSortSelection(it.id, ascending = false) },
-    filters = mapOf(
-        // Example: select filter
-        "genres" to SuwatteFilterValue.Select(include = listOf("action"))
-    )
+val filterValues = buildMap {
+    filters.firstOrNull { it.kind == SuwatteFilterKind.TOGGLE }?.let { f ->
+        put(f.id, SuwatteFilterValue.Toggle(true))
+    }
+    filters.firstOrNull { it.kind == SuwatteFilterKind.SELECT && it.options.isNotEmpty() }?.let { f ->
+        put(f.id, SuwatteFilterValue.Select(include = listOf(f.options.first().id)))
+    }
+}
+
+val page1 = runtime.getSearchResults(
+    request = SuwatteSearchRequest(
+        query = "Solo",
+        sort = sorts.options.firstOrNull()?.let { SuwatteSortSelection(it.id, ascending = false) },
+        filters = filterValues
+    ),
+    page = 1
 )
-val results = runtime.getSearchResults(request, page = 1)
 ```
 
 ---
@@ -53,9 +80,13 @@ val results = runtime.getSearchResults(request, page = 1)
 ## Content Example
 
 ```kotlin
-val item = results.items.first()
+val item = page1.items.first()
 val content = runtime.getContent(item.id)
-println("${content.title} (${content.status}) - ${content.genres.joinToString { it.title }}")
+
+println("Title: ${content.title}")
+println("Type: ${content.contentType}, Status: ${content.status}")
+println("Genres: ${content.genres.joinToString { it.title }}")
+println("Summary: ${content.summary}")
 ```
 
 ---
@@ -64,16 +95,17 @@ println("${content.title} (${content.status}) - ${content.genres.joinToString { 
 
 ```kotlin
 val chapters = content.chapters.ifEmpty { runtime.getChapters(item.id) }
-val firstChapter = chapters.first()
+val chapter = chapters.first()
 
 if (content.contentType == SuwatteContentType.NOVEL) {
-    val text = runtime.getChapterText(item.id, firstChapter.id)
-    println("Novel format=${text.format}, length=${text.body.length}")
+    val text = runtime.getChapterText(item.id, chapter.id)
+    println("Novel (${text.format}): ${text.body.take(200)}...")
 } else {
-    val pages = runtime.getChapterPages(item.id, firstChapter.id)
-    pages.forEach { page ->
-        val resolved = page.url?.let { runtime.resolveImageRequest(it, contextJson = page.contextJson) }
-        println("Page URL=${resolved?.url}, Headers=${resolved?.headers}")
+    val pages = runtime.getChapterPages(item.id, chapter.id)
+    println("Chapter has ${pages.size} pages")
+    pages.forEachIndexed { idx, p ->
+        val resolved = p.url?.let { runtime.resolveImageRequest(it, contextJson = p.contextJson) }
+        println("Page ${idx + 1}: ${resolved?.url} headers=${resolved?.headers}")
     }
 }
 ```
@@ -84,13 +116,22 @@ if (content.contentType == SuwatteContentType.NOVEL) {
 
 ```kotlin
 val downloader = SuwatteChapterDownloader()
-val outDir = File("downloads/${item.id}/${firstChapter.id}")
+val outDir = File("downloads/${runtime.sourceInfo.id}/${item.id}/${chapter.id}")
 
-downloader.downloadChapterPages(runtime, item.id, firstChapter.id, outDir).collect { status ->
+val flow = if (content.contentType == SuwatteContentType.NOVEL) {
+    downloader.downloadChapterText(runtime, item.id, chapter.id, outDir)
+} else {
+    downloader.downloadChapterPages(runtime, item.id, chapter.id, outDir)
+}
+
+flow.collect { status ->
     when (status) {
-        is SuwatteDownloadStatus.Downloading -> println("Progress: ${(status.progress * 100).toInt()}%")
-        is SuwatteDownloadStatus.Completed -> println("Saved ${status.totalPages} pages to ${status.outputDir}")
-        is SuwatteDownloadStatus.Error -> status.cause.printStackTrace()
+        is SuwatteDownloadStatus.Downloading ->
+            println("Downloading ${status.downloadedPages}/${status.totalPages} (${(status.progress * 100).toInt()}%)")
+        is SuwatteDownloadStatus.Completed ->
+            println("Saved ${status.totalPages} files to ${status.outputDir.absolutePath}")
+        is SuwatteDownloadStatus.Error ->
+            println("Failed: ${status.cause.message}")
     }
 }
 ```
@@ -99,21 +140,31 @@ downloader.downloadChapterPages(runtime, item.id, firstChapter.id, outDir).colle
 
 ## Android Integration
 
-On Android, store extensions under `filesDir` and optionally pass an `android.webkit.WebView`-backed `SuwatteWebViewBridge`:
-
+### 1. Manager & WebView Bridge
 ```kotlin
+val webViewBridge = AndroidWebViewBridge(applicationContext) // implements SuwatteWebViewBridge
 val manager = SuwatteKitManager(
-    extensionsDir = File(context.filesDir, "suwatte-extensions"),
-    webViewBridge = myAndroidWebViewBridge
+    extensionsDir = File(filesDir, "suwatte-extensions"),
+    webViewBridge = webViewBridge
 )
 ```
 
-When displaying images with Coil, pass `Referer` from `runtime.getConfiguration().imageReferer` and `User-Agent` (`SuwatteJsRuntime.DEFAULT_USER_AGENT`) in `ImageRequest.Builder`.
+### 2. Coil Image Loading with `Referer` & `User-Agent`
+```kotlin
+val request = ImageRequest.Builder(context)
+    .data(imageUrl)
+    .addHeader("User-Agent", SuwatteJsRuntime.DEFAULT_USER_AGENT)
+    .apply {
+        if (!referer.isNullOrBlank()) {
+            addHeader("Referer", referer)
+        }
+    }
+    .build()
+```
 
 ---
 
 ## JVM Integration
 
-On desktop/server JVM:
-- Use `SuwatteKitManager(File("extensions"))` inside `runBlocking` or a coroutine scope.
-- Remember to call `manager.closeAll()` (or `runtime.close()`) before application exit so QuickJS daemon executor threads shut down cleanly.
+- Use `Executors` or `Dispatchers.IO` with `runBlocking` for CLI/desktop tools.
+- Always invoke `manager.closeAll()` (or `runtime.close()`) before exiting so QuickJS daemon threads and WebView resources are cleanly released.

@@ -2,7 +2,7 @@
 
 ## Manager Overview
 
-`SuwatteKitManager` handles installing, persisting, discovering, caching, loading, and uninstalling Suwatte `.stt` extensions inside a local directory.
+`SuwatteKitManager` is the high-level lifecycle manager for installing, persisting, discovering, caching, loading, and uninstalling Suwatte `.stt` extensions inside a local `java.io.File` directory.
 
 ---
 
@@ -17,74 +17,101 @@ class SuwatteKitManager(
 )
 ```
 
+On initialization, `SuwatteKitManager` ensures `extensionsDir` exists (`mkdirs()`).
+
 ---
 
 ## Installing Extensions
 
-### From a Remote Catalog Entry
+### From a Remote Catalog (`installFromRemote`)
 ```kotlin
-val installed: SuwatteInstalledExtension = manager.installFromRemote(source)
+suspend fun installFromRemote(source: SuwatteCatalogSource): SuwatteInstalledExtension
 ```
-Downloads `source.scriptUrl` via `httpClient` and writes the bundle and metadata to disk.
+1. Executes `SuwatteRepoParser.executeGet(source.scriptUrl, httpClient)` on `Dispatchers.IO`.
+2. Delegates to `installFromScript(source, scriptContent)`.
 
-### From an Existing Script String
+### From a Script String (`installFromScript`)
 ```kotlin
-val installed: SuwatteInstalledExtension = manager.installFromScript(source, scriptContent)
+fun installFromScript(
+    source: SuwatteCatalogSource,
+    scriptContent: String
+): SuwatteInstalledExtension
 ```
-Useful when loading `.stt` files from bundled app assets, local file pickers, or tests. Installing an extension automatically closes and evicts any previously cached runtime for `source.id`.
+1. Computes `extDir = extensionDir(source.id)`.
+2. Writes `source.stt` (UTF-8) and `metadata.json` (pretty-printed `SuwatteCatalogSource` JSON).
+3. Closes and evicts any previously cached `SuwatteJsRuntime` for `source.id` so updates take effect immediately.
+4. Returns `SuwatteInstalledExtension(source, scriptFile, installedAtMillis)`.
 
 ---
 
 ## Loading Extensions
 
 ```kotlin
-// From a SuwatteInstalledExtension
-val runtime: SuwatteJsRuntime = manager.getOrLoadSource(installed)
+// Load from a SuwatteInstalledExtension descriptor
+fun getOrLoadSource(installed: SuwatteInstalledExtension): SuwatteJsRuntime
 
-// By sourceId (returns null if not installed)
-val runtimeById: SuwatteJsRuntime? = manager.getOrLoadSource("en.ldez.mangahub")
+// Load by sourceId (searches listInstalled() if not yet cached; returns null if not found)
+fun getOrLoadSource(sourceId: String): SuwatteJsRuntime?
 ```
 
-Runtimes are cached in memory per `sourceId` and share `objectStore` and `secureStore` maps across reloads within the same manager instance.
+`getOrLoadSource` uses `runtimeCache.computeIfAbsent(installed.source.id)` so repeated calls return the same warm QuickJS VM without re-evaluating the `.stt` bundle.
 
 ---
 
 ## Listing Extensions
 
 ```kotlin
-val installedList: List<SuwatteInstalledExtension> = manager.listInstalled()
+fun listInstalled(): List<SuwatteInstalledExtension>
 ```
 
-Scans `extensionsDir` for valid subdirectories containing both `metadata.json` and `source.stt`, returning them sorted alphabetically by `source.name`.
+Iterates over all subdirectories of `extensionsDir`:
+- Reads `metadata.json` using `kotlinx.serialization.json.Json { ignoreUnknownKeys = true }`.
+- Verifies `source.stt` exists.
+- Skips corrupted or incomplete directories safely.
+- Returns results sorted alphabetically by `source.name.lowercase()`.
 
 ---
 
 ## Uninstalling Extensions
 
 ```kotlin
-val removed: Boolean = manager.uninstall("en.ldez.mangahub")
+fun uninstall(sourceId: String): Boolean
 ```
 
-Closes any active `SuwatteJsRuntime` for the source, clears its in-memory stores, and recursively deletes its extension directory. Call `manager.closeAll()` on app shutdown to release all QuickJS VM threads.
+1. Removes and closes the cached `SuwatteJsRuntime` (if loaded).
+2. Removes `objectStores[sourceId]` and `secureStores[sourceId]`.
+3. Recursively deletes `extensionDir(sourceId)`.
+
+To shut down all active runtimes when your app exits:
+
+```kotlin
+manager.closeAll()
+```
 
 ---
 
 ## Extension Cache
 
-`SuwatteKitManager` maintains:
-- `runtimeCache: ConcurrentHashMap<String, SuwatteJsRuntime>`
-- `objectStores: ConcurrentHashMap<String, ConcurrentHashMap<String, String>>`
-- `secureStores: ConcurrentHashMap<String, ConcurrentHashMap<String, String>>`
+`SuwatteKitManager` maintains three thread-safe `ConcurrentHashMap` caches:
+- `runtimeCache: ConcurrentHashMap<String, SuwatteJsRuntime>` — One live VM per `sourceId`.
+- `objectStores: ConcurrentHashMap<String, ConcurrentHashMap<String, String>>` — Persists `ObjectStore` data across runtime reloads in the same process.
+- `secureStores: ConcurrentHashMap<String, ConcurrentHashMap<String, String>>` — Persists `SecureStore` data across runtime reloads in the same process.
 
 ---
 
 ## Storage Directory
 
-Each installed extension is stored in a sanitized subdirectory (`[^a-zA-Z0-9._-]` replaced with `_`):
+Source IDs are sanitized with `sourceId.replace(Regex("[^a-zA-Z0-9._-]"), "_")`:
 
 ```
 <extensionsDir>/
-└── en.ldez.mangahub/
-    ├── metadata.json   # Serialized SuwatteCatalogSource
-    └── source.stt      # Downloaded JavaScript bundle
+├── en.ldez.mangahub/
+│   ├── metadata.json
+│   └── source.stt
+├── all.mangadot.net/
+│   ├── metadata.json
+│   └── source.stt
+└── asurascans/
+    ├── metadata.json
+    └── source.stt
 ```
