@@ -1,6 +1,6 @@
 ## Bridge Overview
 
-Because QuickJS is a minimal ES2023 JavaScript engine with no built-in networking, DOM, storage, or crypto APIs, `SuwatteJsRuntime` provides a full set of native Kotlin/Java bridges inside `installHostBindings` and `RUNTIME_POLYFILLS_JS`.
+Because QuickJS is a minimal ES2023 JavaScript engine with no built-in networking, DOM, storage, or crypto APIs, `SuwatteJsRuntime` provides a full set of native Kotlin/Java bridges inside `installHostBindings` and `RUNTIME_POLYFILLS_JS`, plus persistent disk-backed storage via `SuwatteStorage.kt`.
 
 ---
 
@@ -105,22 +105,23 @@ Request interceptors run sequentially before `__sk_http`; response interceptors 
 
 ## ObjectStore
 
-`ObjectStore` (`STTStore("os")`) stores JSON-serialized values in `objectStore: MutableMap<String, String>`:
+`ObjectStore` (`STTStore("os")`) stores JSON-serialized values. When managed by `SuwatteKitManager` with `persistStores = true` (the default), `DiskSuwatteStoreProvider` automatically persists entries atomically to `<extensionsDir>/<sourceId>/object_store.json` on every write.
+
+Available JS methods:
 - `await ObjectStore.get(key)` → `unknown | null`
 - `await ObjectStore.set(key, value)` → `void`
 - `await ObjectStore.remove(key)` → `void`
-- Typed assertions (throw if stored type mismatches):
-  - `await ObjectStore.string(key)`
-  - `await ObjectStore.boolean(key)`
-  - `await ObjectStore.number(key)`
-  - `await ObjectStore.stringArray(key)`
-  - `await ObjectStore.object(key)`
+- Typed assertions: `string(key)`, `boolean(key)`, `number(key)`, `stringArray(key)`, `object(key)`.
 
 ---
 
 ## SecureStore
 
-`SecureStore` (`STTStore("ss")`) provides the identical `STTStore` API backed by a separate `secureStore: MutableMap<String, String>` for tokens, cookies, and credentials.
+`SecureStore` (`STTStore("ss")`) provides the identical `STTStore` API separated from `ObjectStore` for auth tokens and credentials.
+
+When `persistStores = true`, `DiskSuwatteStoreProvider` encrypts `secure_store.enc` per extension using **AES-256-GCM** (`AES/GCM/NoPadding`, 12-byte random IV, 128-bit auth tag) with a 256-bit key stored in `<extensionsDir>/.suwatte_keystore` (or a custom `SecretKey` passed to `DiskSuwatteStoreProvider`).
+
+You can also plug in your own `SuwatteStoreProvider` implementation (e.g., Android Keystore-backed `EncryptedSharedPreferences`).
 
 ---
 

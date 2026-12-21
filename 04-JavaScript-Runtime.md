@@ -1,6 +1,6 @@
 ## Runtime Overview
 
-`SuwatteJsRuntime` wraps an isolated **QuickJS** virtual machine (`com.dokar.quickjs.QuickJs`) for a single Suwatte extension. Because QuickJS contexts are not thread-safe, every `SuwatteJsRuntime` confines all VM creation, evaluation, and disposal to a dedicated single-thread executor and guards every call with a coroutine `Mutex`.
+`SuwatteJsRuntime` wraps an isolated **QuickJS** virtual machine (`com.dokar.quickjs.QuickJs`) for a single Suwatte extension. Because QuickJS contexts are not thread-safe, every `SuwatteJsRuntime` confines all VM creation, evaluation, and disposal to a dedicated single-thread executor and guards every call with a coroutine `Mutex` and a configurable `callTimeoutMs`.
 
 ---
 
@@ -14,7 +14,8 @@ class SuwatteJsRuntime(
     private val objectStore: MutableMap<String, String> = ConcurrentHashMap(),
     private val secureStore: MutableMap<String, String> = ConcurrentHashMap(),
     private val isSafeModeEnabled: Boolean = false,
-    private val webViewBridge: SuwatteWebViewBridge? = null
+    private val webViewBridge: SuwatteWebViewBridge? = null,
+    private val callTimeoutMs: Long = DEFAULT_CALL_TIMEOUT_MS
 ) : Closeable
 ```
 
@@ -29,6 +30,7 @@ class SuwatteJsRuntime(
 | `secureStore` | `ConcurrentHashMap()` | Backing map for `globalThis.SecureStore`. |
 | `isSafeModeEnabled` | `false` | Value returned by `Application.getContentIntent().isSafeModeEnabled`. |
 | `webViewBridge` | `null` | Optional `SuwatteWebViewBridge`; when non-null, installs `globalThis.WebView`. |
+| `callTimeoutMs` | `DEFAULT_CALL_TIMEOUT_MS` | Per-call timeout in milliseconds (`<= 0` disables timeout). |
 
 ---
 
@@ -36,9 +38,9 @@ class SuwatteJsRuntime(
 
 `SuwatteJsRuntime` uses `io.github.dokar3:quickjs-kt:1.1.0`:
 - **Dispatcher**: `Executors.newSingleThreadExecutor { Thread(r, "suwatte-qjs-${sourceInfo.id}").apply { isDaemon = true } }.asCoroutineDispatcher()`
-- **Synchronization**: `vmMutex.withLock { withContext(vmDispatcher) { ... } }`
-- **Async Host Functions**: Registered via `qjs.asyncFunction(...)` so network calls (`__sk_http`), timers (`__sk_sleep`), and WebView operations (`__sk_wvLoad`, `__sk_wvEval`, `__sk_wvRequest`, `__sk_wvInvalidate`) suspend without blocking the QuickJS thread.
-- **Promise Bridging**: Every JS call is wrapped in an async IIFE that invokes `__sk_resolve(result)` or `__sk_reject(error)` backed by a Kotlin `CompletableDeferred<String>`.
+- **Synchronization**: `vmMutex.withLock` serializes every delegate call.
+- **Timeout & Automatic VM Recovery**: Inside `runDelegateCall`, if `callTimeoutMs > 0L`, the call is wrapped in `withTimeout(callTimeoutMs)`. If a JS call hangs (e.g. an infinite loop or stalled promise), `resetVmAfterFailure()` tears down the wedged QuickJS instance and executor and spins up a fresh one so subsequent calls recover cleanly, then throws `SuwatteRuntimeException`.
+- **Async Host Functions**: Registered via `qjs.asyncFunction(...)` so network calls (`__sk_http`), timers (`__sk_sleep`), and WebView operations (`__sk_wv*`) suspend without blocking the QuickJS thread.
 
 ---
 
@@ -82,13 +84,22 @@ SuwatteJsRuntime(source, script).use { runtime ->
 }
 ```
 
-Calling `close()` runs `qjsInstance?.close()`, resets `isBootstrapped = false`, and calls `vmDispatcher.close()` to terminate the daemon thread.
+Calling `close()` closes `qjsInstance`, resets `isBootstrapped = false`, closes `vmDispatcher`, and calls `executor.shutdownNow()`.
 
 ---
 
 ## Error Handling
 
-When a JS extension throws an error:
-1. The async IIFE catches `e` and calls `__sk_reject((e.message || String(e)) + "\n" + (e.stack || ""))`.
-2. `CompletableDeferred.completeExceptionally(RuntimeException(msg))` rethrows it to the Kotlin caller.
-3. Custom Suwatte error classes (`SourceError`, `ChapterUnavailableError`, `ChapterLockedError`, `CloudflareError`, `NetworkError`, `HttpError`) preserve their `name` and `message` in the resulting exception.
+All runtime failures are wrapped in **`SuwatteRuntimeException`**:
+
+```kotlin
+class SuwatteRuntimeException(
+    val sourceId: String,
+    message: String,
+    cause: Throwable? = null
+) : RuntimeException("[$sourceId] $message", cause)
+```
+
+- **JS Exceptions**: Caught in the wrapper async IIFE, reporting `(e.message || String(e)) + "\n" + (e.stack || "")` via `SuwatteRuntimeException(sourceInfo.id, msg)`.
+- **Call Timeouts**: Throws `SuwatteRuntimeException` after resetting the wedged VM (`resetVmAfterFailure()`).
+- **Custom Suwatte Errors**: `SourceError`, `ChapterUnavailableError`, `ChapterLockedError`, `CloudflareError`, `NetworkError`, and `HttpError` preserve their `name` and `message`.

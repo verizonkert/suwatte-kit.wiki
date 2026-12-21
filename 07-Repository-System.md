@@ -97,7 +97,9 @@ object SuwatteRepoParser {
    - Tries `<baseUrl>/sources.json` first.
    - If that fails (e.g., HTTP 404 on a legacy repo), automatically falls back to `<baseUrl>/runners.json`.
 
-`parseSourcesJson(jsonText, baseUrl)` automatically detects `runners.json` (`root.has("runners") && !root.has("sources")`) and delegates to `parseRunnersJson`.
+### Filtering Supported Sources
+
+Use `SuwatteCatalog.supportedSources(allowWebView: Boolean = true)` or `SuwatteCatalogSource.isSupported(allowWebView: Boolean = true)` to filter catalog entries to environments supported by `suwatte-kit` (`""`, `"jsc"`, `"source"`, `"js"`, and `"webkit"` / `"webview"` / `"browser"` when `allowWebView = true`).
 
 ---
 

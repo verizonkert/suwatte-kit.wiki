@@ -10,7 +10,8 @@ fun main() = runBlocking {
     val manager = SuwatteKitManager(File("extensions/suwatte"))
     try {
         val catalog = SuwatteRepoParser.fetchCatalog("https://ld3z.github.io/suwatte-sources")
-        val installed = manager.installFromRemote(catalog.sources.first())
+        val supported = catalog.supportedSources(allowWebView = false)
+        val installed = manager.installOrUpdate(supported.first(), verifyRuntimeBootstrap = true)
         val runtime = manager.getOrLoadSource(installed)
 
         val home = runtime.getHomePage()
@@ -27,7 +28,7 @@ fun main() = runBlocking {
 
 ## Repository Integration
 
-`SuwatteRepoParser.fetchCatalog` supports `sources.json` (v7) and `runners.json` (v5/v6) transparently:
+`SuwatteRepoParser.fetchCatalog` supports `sources.json` (v7) and `runners.json` (v5/v6) transparently, and `checkForUpdates` detects newer versions:
 
 ```kotlin
 val repoUrls = listOf(
@@ -42,7 +43,8 @@ val catalogs = repoUrls.mapNotNull { url ->
 }
 
 catalogs.forEach { cat ->
-    println("${cat.listName} (${cat.baseUrl}): ${cat.sources.size} sources")
+    val updates = manager.checkForUpdates(cat)
+    println("${cat.listName}: ${cat.supportedSources().size} supported, ${updates.size} updates available")
 }
 ```
 
@@ -112,6 +114,7 @@ if (content.contentType == SuwatteContentType.NOVEL) {
 
 ## Download Example
 
+### Single Chapter (with Resume)
 ```kotlin
 val downloader = SuwatteChapterDownloader()
 val outDir = File("downloads/${runtime.sourceInfo.id}/${item.id}/${chapter.id}")
@@ -119,7 +122,7 @@ val outDir = File("downloads/${runtime.sourceInfo.id}/${item.id}/${chapter.id}")
 val flow = if (content.contentType == SuwatteContentType.NOVEL) {
     downloader.downloadChapterText(runtime, item.id, chapter.id, outDir)
 } else {
-    downloader.downloadChapterPages(runtime, item.id, chapter.id, outDir)
+    downloader.downloadChapterPages(runtime, item.id, chapter.id, outDir, resume = true)
 }
 
 flow.collect { status ->
@@ -134,16 +137,32 @@ flow.collect { status ->
 }
 ```
 
+### Multi-Chapter Queue
+```kotlin
+val queue = SuwatteDownloadQueue(maxConcurrentDownloads = 2)
+chapters.take(5).forEach { ch ->
+    queue.enqueue(
+        runtime = runtime,
+        contentId = item.id,
+        chapterId = ch.id,
+        outputDir = File("downloads/${runtime.sourceInfo.id}/${item.id}/${ch.id}"),
+        isNovel = content.contentType == SuwatteContentType.NOVEL
+    )
+}
+```
+
 ---
 
 ## Android Integration
 
-### 1. Manager & WebView Bridge
+### 1. Manager, Persistent Stores & WebView Bridge
 ```kotlin
 val webViewBridge = AndroidWebViewBridge(applicationContext) // implements SuwatteWebViewBridge
 val manager = SuwatteKitManager(
     extensionsDir = File(filesDir, "suwatte-extensions"),
-    webViewBridge = webViewBridge
+    webViewBridge = webViewBridge,
+    persistStores = true,
+    callTimeoutMs = 30_000L
 )
 ```
 
@@ -165,4 +184,5 @@ val request = ImageRequest.Builder(context)
 ## JVM Integration
 
 - Use `Executors` or `Dispatchers.IO` with `runBlocking` for CLI/desktop tools.
-- Always invoke `manager.closeAll()` (or `runtime.close()`) before exiting so QuickJS daemon threads and WebView resources are cleanly released.
+- Pass `manager.resourceCache.createHttpCache()` to `OkHttpClient.Builder().cache(...)` for HTTP response caching.
+- Always invoke `queue.close()` and `manager.closeAll()` (or `runtime.close()`) before exiting so QuickJS daemon threads and WebView resources are cleanly released.

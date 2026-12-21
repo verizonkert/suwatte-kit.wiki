@@ -26,7 +26,8 @@
 
 Key design principles in `suwatte-kit`:
 - **Pure JVM Core**: `build.gradle.kts` applies `kotlin("jvm")` with zero Android framework dependencies, allowing reuse in Android, desktop Compose, and CLI/server tools.
-- **Thread-Affine QuickJS Safety**: Every `SuwatteJsRuntime` owns a single-thread daemon executor + `Mutex`, avoiding native QuickJS crashes under coroutine concurrency.
+- **Thread-Affine QuickJS Safety**: Every `SuwatteJsRuntime` owns a single-thread daemon executor + `Mutex` + `callTimeoutMs` with automatic VM reset (`resetVmAfterFailure()`).
+- **Persistent & Encrypted Storage**: `DiskSuwatteStoreProvider` persists `ObjectStore` (`object_store.json`) and AES-256-GCM encrypted `SecureStore` (`secure_store.enc`) across app restarts.
 - **Decoupled WebView**: `SuwatteWebViewBridge` is an optional interface so Android hosts can plug in `android.webkit.WebView` without polluting the JVM core.
 - **Dual-Generation Compatibility**: Supports both `@suwatte/toolchain` (`SourcePackage` / `sources.json`) and legacy `@suwatte/daisuke` (`STTPackage.Target` / `runners.json`).
 
@@ -38,11 +39,13 @@ Key design principles in `suwatte-kit`:
 ```bash
 ./gradlew :test --tests "com.suwattekit.SuwatteKitTest"
 ```
-Covers:
-- `sources.json` & `runners.json` catalog parsing
-- Full mock `SourcePackage` execution (`getConfiguration`, `getSetupState`, `getHomePage`, `getItemList`, `getSearchFilters`, `getSearchResults`, `getContent`, `getChapters`, `getChapterPages`, `getChapterText`, `ObjectStore`, `Crypto`, `URL`)
-- `SuwatteWebViewBridge` integration (`load`, `evaluate`, `request`, `invalidate`)
-- Real live `STTPackage.Target` verification against `https://aegir.mantton.com/`
+Covers `sources.json` & `runners.json` parsing, mock `SourcePackage` execution, `SuwatteWebViewBridge`, and live `STTPackage.Target` verification.
+
+### Responsibility & Reliability Tests (`SuwatteResponsibilitiesTest`)
+```bash
+./gradlew :test --tests "com.suwattekit.SuwatteResponsibilitiesTest"
+```
+Covers `SuwatteExtensionValidator` (SHA-256, dry-run bootstrap, version comparison), `DiskSuwatteStoreProvider` (JSON & AES-256-GCM encryption), `SuwatteResourceCache` (TTL & HTTP cache), `SuwatteJsRuntime` timeout + VM reset recovery, `SuwatteChapterDownloader` resume, and `SuwatteDownloadQueue` (concurrency, pause, resume, retry, cancel).
 
 ### Multi-Repository Smoke Tests (`AllSourcesSmokeTest`)
 ```bash
@@ -54,7 +57,7 @@ Tests bootstrapping, filter/sort inspection, and live delegate execution across 
 
 ## Debugging
 
-- **JS Stack Traces**: Uncaught JS exceptions include both `e.message` and `e.stack` inside the `RuntimeException` thrown in Kotlin.
+- **Structured Runtime Errors**: All JS and timeout errors throw `SuwatteRuntimeException(sourceId, message, cause)` including `e.message` and `e.stack`.
 - **Console Hook**: `console.log/info/warn/error/debug` in JS route to `__sk_log` in `SuwatteJsRuntime.kt`.
 - **Network Inspection**: Pass a custom `OkHttpClient` with an OkHttp `EventListener` or `HttpLoggingInterceptor` to `SuwatteKitManager` / `SuwatteJsRuntime`.
 
@@ -64,8 +67,8 @@ Tests bootstrapping, filter/sort inspection, and live delegate execution across 
 
 1. Fork `https://github.com/verizonkert/suwatte-kit`.
 2. Create a feature branch (`git checkout -b feat/my-change`).
-3. Add or update unit tests in `src/test/kotlin/com/suwattekit/SuwatteKitTest.kt`.
-4. Verify `./gradlew :test --tests "com.suwattekit.SuwatteKitTest"` passes.
+3. Add or update unit tests in `src/test/kotlin/com/suwattekit/`.
+4. Verify `./gradlew :test --tests "com.suwattekit.SuwatteKitTest" --tests "com.suwattekit.SuwatteResponsibilitiesTest"` passes before opening a pull request.
 5. Open a Pull Request.
 
 ---

@@ -1,6 +1,6 @@
 ## Manager Overview
 
-`SuwatteKitManager` is the high-level lifecycle manager for installing, persisting, discovering, caching, loading, and uninstalling Suwatte `.stt` extensions inside a local `java.io.File` directory.
+`SuwatteKitManager` is the high-level lifecycle manager for validating, installing, updating, persisting, discovering, caching, loading, and uninstalling Suwatte `.stt` extensions inside a local `java.io.File` directory.
 
 ---
 
@@ -11,34 +11,51 @@ class SuwatteKitManager(
     private val extensionsDir: File,
     private val httpClient: OkHttpClient = SuwatteJsRuntime.defaultHttpClient,
     private val isSafeModeEnabled: Boolean = false,
-    private val webViewBridge: SuwatteWebViewBridge? = null
+    private val webViewBridge: SuwatteWebViewBridge? = null,
+    private val persistStores: Boolean = true,
+    private val storeProvider: SuwatteStoreProvider? = null,
+    private val callTimeoutMs: Long = SuwatteJsRuntime.DEFAULT_CALL_TIMEOUT_MS
 )
 ```
 
-On initialization, `SuwatteKitManager` ensures `extensionsDir` exists (`mkdirs()`).
+Also exposes `val resourceCache: SuwatteResourceCache` rooted at `<extensionsDir>/cache` for TTL-based metadata/HTTP caching.
 
 ---
 
 ## Installing Extensions
 
+### Validation (`SuwatteExtensionValidator`)
+Before writing to disk, both `installFromRemote` and `installFromScript` run `SuwatteExtensionValidator.validateScript(...)`:
+- Checks `source.id` is non-blank and `scriptContent` is non-empty and within the 16 MB limit.
+- Computes the lowercase hex **SHA-256** digest and verifies `expectedSha256` if provided.
+- Optionally runs a **QuickJS bootstrap dry-run** (`verifyRuntimeBootstrap = true`).
+- Throws `SuwatteValidationException` if validation fails.
+
 ### From a Remote Catalog (`installFromRemote`)
 ```kotlin
-suspend fun installFromRemote(source: SuwatteCatalogSource): SuwatteInstalledExtension
+suspend fun installFromRemote(
+    source: SuwatteCatalogSource,
+    expectedSha256: String? = null,
+    verifyRuntimeBootstrap: Boolean = false
+): SuwatteInstalledExtension
 ```
-1. Executes `SuwatteRepoParser.executeGet(source.scriptUrl, httpClient)` on `Dispatchers.IO`.
-2. Delegates to `installFromScript(source, scriptContent)`.
 
 ### From a Script String (`installFromScript`)
 ```kotlin
 fun installFromScript(
     source: SuwatteCatalogSource,
-    scriptContent: String
+    scriptContent: String,
+    expectedSha256: String? = null,
+    verifyRuntimeBootstrap: Boolean = false
 ): SuwatteInstalledExtension
 ```
-1. Computes `extDir = extensionDir(source.id)`.
-2. Writes `source.stt` (UTF-8) and `metadata.json` (pretty-printed `SuwatteCatalogSource` JSON).
-3. Closes and evicts any previously cached `SuwatteJsRuntime` for `source.id` so updates take effect immediately.
-4. Returns `SuwatteInstalledExtension(source, scriptFile, installedAtMillis)`.
+
+### Updates & Integrity
+- `isUpdateAvailable(installed, remote): Boolean` — Compares dotted/numeric versions via `SuwatteExtensionValidator.compareVersions`.
+- `checkForUpdates(catalog): List<SuwatteExtensionUpdate>` — Returns all installed extensions that have a newer version in `catalog`.
+- `updateFromRemote(remote, expectedSha256?, verifyRuntimeBootstrap?)` — Updates the `.stt` bundle while preserving `ObjectStore` / `SecureStore` data.
+- `installOrUpdate(source, expectedSha256?, verifyRuntimeBootstrap?)` — Installs if missing, or updates if a newer version exists.
+- `verifyIntegrity(installed): Boolean` — Verifies the on-disk `.stt` file exists, is non-empty, and matches its recorded `source.sha256`.
 
 ---
 
@@ -52,7 +69,7 @@ fun getOrLoadSource(installed: SuwatteInstalledExtension): SuwatteJsRuntime
 fun getOrLoadSource(sourceId: String): SuwatteJsRuntime?
 ```
 
-`getOrLoadSource` uses `runtimeCache.computeIfAbsent(installed.source.id)` so repeated calls return the same warm QuickJS VM without re-evaluating the `.stt` bundle.
+`getOrLoadSource` uses `runtimeCache.computeIfAbsent(installed.source.id)` and passes the configured `objectStore`, `secureStore`, `webViewBridge`, and `callTimeoutMs`.
 
 ---
 
@@ -62,11 +79,7 @@ fun getOrLoadSource(sourceId: String): SuwatteJsRuntime?
 fun listInstalled(): List<SuwatteInstalledExtension>
 ```
 
-Iterates over all subdirectories of `extensionsDir`:
-- Reads `metadata.json` using `kotlinx.serialization.json.Json { ignoreUnknownKeys = true }`.
-- Verifies `source.stt` exists.
-- Skips corrupted or incomplete directories safely.
-- Returns results sorted alphabetically by `source.name.lowercase()`.
+Scans `extensionsDir` (skipping the `cache` directory) for subdirectories containing `metadata.json` and `source.stt`, reads optional `source.sha256`, and returns entries sorted alphabetically by `source.name.lowercase()`.
 
 ---
 
@@ -76,40 +89,33 @@ Iterates over all subdirectories of `extensionsDir`:
 fun uninstall(sourceId: String): Boolean
 ```
 
-1. Removes and closes the cached `SuwatteJsRuntime` (if loaded).
-2. Removes `objectStores[sourceId]` and `secureStores[sourceId]`.
+1. Removes and closes the cached `SuwatteJsRuntime`.
+2. Clears persistent/in-memory `ObjectStore` and `SecureStore` data (`resolvedStoreProvider?.clearStores(sourceId)`).
 3. Recursively deletes `extensionDir(sourceId)`.
 
-To shut down all active runtimes when your app exits:
-
-```kotlin
-manager.closeAll()
-```
+Call `manager.closeAll()` on app shutdown to release all QuickJS VM threads.
 
 ---
 
 ## Extension Cache
 
-`SuwatteKitManager` maintains three thread-safe `ConcurrentHashMap` caches:
-- `runtimeCache: ConcurrentHashMap<String, SuwatteJsRuntime>` — One live VM per `sourceId`.
-- `objectStores: ConcurrentHashMap<String, ConcurrentHashMap<String, String>>` — Persists `ObjectStore` data across runtime reloads in the same process.
-- `secureStores: ConcurrentHashMap<String, ConcurrentHashMap<String, String>>` — Persists `SecureStore` data across runtime reloads in the same process.
+`SuwatteKitManager` maintains:
+- `runtimeCache: ConcurrentHashMap<String, SuwatteJsRuntime>`
+- Persistent `DiskSuwatteStoreProvider` (or in-memory `ConcurrentHashMap`s if `persistStores = false` and no custom `storeProvider` is given)
+- `resourceCache: SuwatteResourceCache` (TTL disk cache + `createHttpCache()` for OkHttp)
 
 ---
 
 ## Storage Directory
 
-Source IDs are sanitized with `sourceId.replace(Regex("[^a-zA-Z0-9._-]"), "_")`:
-
 ```
 <extensionsDir>/
-├── en.ldez.mangahub/
-│   ├── metadata.json
-│   └── source.stt
-├── all.mangadot.net/
-│   ├── metadata.json
-│   └── source.stt
-└── asurascans/
-    ├── metadata.json
-    └── source.stt
+├── .suwatte_keystore               # Auto-generated 256-bit AES master key (when persistStores = true)
+├── cache/                          # SuwatteResourceCache + optional OkHttp HTTP cache
+└── en.ldez.mangahub/
+    ├── metadata.json               # Serialized SuwatteCatalogSource
+    ├── source.stt                  # Downloaded JavaScript bundle
+    ├── source.sha256               # Recorded SHA-256 checksum
+    ├── object_store.json           # Persisted ObjectStore key-value pairs
+    └── secure_store.enc            # AES-256-GCM encrypted SecureStore
 ```
