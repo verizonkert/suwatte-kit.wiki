@@ -1,129 +1,23 @@
-# suwatte-kit Wiki
+Welcome to the **suwatte-kit** Wiki!
 
-Welcome to the official documentation for **suwatte-kit** — a lightweight Kotlin/JVM & Android library for loading and executing **Suwatte (`.stt`) JavaScript extensions** using **QuickJS** and **OkHttp**.
+**suwatte-kit** is a lightweight **Kotlin/JVM and Android** library for discovering, validating, installing, and executing **Suwatte (`.stt`) JavaScript extensions** using **QuickJS** and **OkHttp**.
 
 ---
 
-## Documentation Index
+## Quick Navigation
 
-### [01. Overview](01-Overview)
-- Introduction
-- Features
-- Architecture
-- Project Structure
-
-### [02. Installation & Setup](02-Installation-and-Setup)
-- Requirements
-- Installation
-- Gradle Setup
-- Basic Configuration
-- First Integration
-
-### [03. Suwatte Extensions](03-Suwatte-Extensions)
-- Extension Overview
-- Extension Structure
-- Extension Package
-- SourcePackage
-- Delegate Interface
-- Extension Metadata
-- Extension Lifecycle
-- Suwatte Toolchain
-- Compatibility
-
-### [04. JavaScript Runtime](04-JavaScript-Runtime)
-- Runtime Overview
-- SuwatteJsRuntime
-- QuickJS Integration
-- Bootstrap Process
-- Kotlin Suspend API
-- Runtime Lifecycle
-- Error Handling
-
-### [05. Native Bridges](05-Native-Bridges)
-- Bridge Overview
-- HTTP Client
-- HTTP Requests
-- HTTP Responses
-- HTTP Headers
-- Interceptors
-- ObjectStore
-- SecureStore
-- Application
-- Crypto
-
-### [06. Extension Management](06-Extension-Management)
-- Manager Overview
-- SuwatteKitManager
-- Installing Extensions
-- Loading Extensions
-- Listing Extensions
-- Uninstalling Extensions
-- Extension Cache
-- Storage Directory
-
-### [07. Repository System](07-Repository-System)
-- Repository Overview
-- Repository Structure
-- `sources.json`
-- SuwatteRepoParser
-- Fetching Repositories
-- Source Metadata
-- Repository Errors
-
-### [08. Source API Reference](08-Source-API-Reference)
-- Home & Discovery
-- Search
-- Content
-- Chapters
-- Chapter Pages
-- Chapter Text
-- Image Requests
-
-### [09. Chapter Downloader](09-Chapter-Downloader)
-- Downloader Overview
-- SuwatteChapterDownloader
-- Manga Downloads
-- Novel Downloads
-- Image Handling
-- Download Progress
-- Download Status
-- Error Handling
-
-### [10. Models & Data Structures](10-Models-and-Data-Structures)
-- Model Overview
-- Source Models
-- Home Models
-- Search Models
-- Content Models
-- Chapter Models
-- Page Models
-- Request Models
-- Download Models
-
-### [11. Examples & Integration](11-Examples-and-Integration)
-- Basic Example
-- Repository Integration
-- Search Example
-- Content Example
-- Chapter Example
-- Download Example
-- Android Integration
-- JVM Integration
-
-### [12. Development](12-Development)
-- Development Setup
-- Building from Source
-- Project Architecture
-- Testing
-- Debugging
-- Contributing
-- License
-
-### [13. Troubleshooting](13-Troubleshooting)
-- Installation Issues
-- Runtime Errors
-- Extension Loading Errors
-- Repository Errors
-- Network Errors
-- Download Errors
-- FAQ
+| Section | Topic |
+| :--- | :--- |
+| [01. Overview](01-Overview) | What `suwatte-kit` is, core features, architecture flow, and project structure |
+| [02. Installation & Setup](02-Installation-and-Setup) | Requirements, `publishToMavenLocal`, Gradle setup, and 5-minute quickstart |
+| [03. Suwatte Extension System](03-Suwatte-Extension-System) | `.stt` structure (`SourcePackage` vs. `STTPackage`), `Delegate` methods, and compatibility |
+| [04. JavaScript Runtime](04-JavaScript-Runtime) | QuickJS runtime, `SuwatteJsRuntime`, thread safety, `callTimeoutMs`, and VM auto-recovery |
+| [05. Native API Bridges](05-Native-API-Bridges) | `HttpClient`, `NetworkClient`, `ObjectStore`, AES-256-GCM `SecureStore`, `Crypto`, `cheerio`, `WebView` |
+| [06. Extension Management](06-Extension-Management) | `SuwatteKitManager`, `SuwatteExtensionValidator`, updates, integrity, caching, and uninstall |
+| [07. Repository System](07-Repository-System) | Catalog formats (`sources.json`, `runners.json`), `SuwatteRepoParser`, and `supportedSources` |
+| [08. Source API](08-Source-API) | Home feeds, search & filters, content details, chapters, pages, novel text, and image headers |
+| [09. Chapter Downloader](09-Chapter-Downloader) | `SuwatteChapterDownloader` (`resume`), `SuwatteDownloadQueue` (`pause`/`resume`/`retry`/`cancel`) |
+| [10. Data Models & Types](10-Data-Models-and-Types) | Catalog, source, home, search, filter, content, chapter, page, and download status models |
+| [11. Development & Testing](11-Development-and-Testing) | Building from source, `SuwatteKitTest`, `SuwatteResponsibilitiesTest`, and debugging |
+| [12. Security & Limitations](12-Security-and-Limitations) | QuickJS sandboxing, AES-256-GCM storage, SHA-256 validation, timeouts, and known limits |
+| [13. References](13-References) | End-to-end examples, Android/JVM guides, repositories, troubleshooting, and FAQ |

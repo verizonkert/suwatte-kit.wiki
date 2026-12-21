@@ -1,10 +1,12 @@
 ## Runtime Overview
 
-`SuwatteJsRuntime` wraps an isolated **QuickJS** virtual machine (`com.dokar.quickjs.QuickJs`) for a single Suwatte extension. Because QuickJS contexts are not thread-safe, every `SuwatteJsRuntime` confines all VM creation, evaluation, and disposal to a dedicated single-thread executor and guards every call with a coroutine `Mutex` and a configurable `callTimeoutMs`.
+`SuwatteJsRuntime` is the engine that actually executes a `.stt` extension.
+
+Normally, you don't construct `SuwatteJsRuntime` yourself — `SuwatteKitManager.getOrLoadSource(...)` creates and caches it for you. You only construct it directly if you want to run an in-memory script in a test or one-off script.
 
 ---
 
-## SuwatteJsRuntime
+## Creating a Runtime
 
 ```kotlin
 class SuwatteJsRuntime(
@@ -19,87 +21,61 @@ class SuwatteJsRuntime(
 ) : Closeable
 ```
 
-### Constructor Parameters
-
-| Parameter | Default | Description |
-| :--- | :--- | :--- |
-| `sourceInfo` | Required | Metadata for the source (`id`, `name`, `config`, etc.). |
-| `scriptContent` | Required | Raw `.stt` JavaScript bundle text. |
-| `httpClient` | `defaultHttpClient` | OkHttpClient used for all `HttpClient` / `NetworkClient` calls. |
-| `objectStore` | `ConcurrentHashMap()` | Backing map for `globalThis.ObjectStore`. |
-| `secureStore` | `ConcurrentHashMap()` | Backing map for `globalThis.SecureStore`. |
-| `isSafeModeEnabled` | `false` | Value returned by `Application.getContentIntent().isSafeModeEnabled`. |
-| `webViewBridge` | `null` | Optional `SuwatteWebViewBridge`; when non-null, installs `globalThis.WebView`. |
-| `callTimeoutMs` | `DEFAULT_CALL_TIMEOUT_MS` | Per-call timeout in milliseconds (`<= 0` disables timeout). |
+| Parameter | What It's For |
+| :--- | :--- |
+| `sourceInfo` | Catalog metadata for the source (`id`, `name`, `config`, etc.). |
+| `scriptContent` | The raw `.stt` JavaScript text. |
+| `httpClient` | Custom OkHttpClient (for proxies, cookies, logging, etc.). |
+| `objectStore` / `secureStore` | Backing key-value maps (managed automatically by `SuwatteKitManager`). |
+| `isSafeModeEnabled` | Reported to the extension via `Application.getContentIntent()`. |
+| `webViewBridge` | Optional `SuwatteWebViewBridge` for `"use webkit"` extensions. |
+| `callTimeoutMs` | Max time per JS call before timing out and resetting the VM (`<= 0` disables). |
 
 ---
 
-## QuickJS Integration
+## How Thread Safety & Timeouts Work
 
-`SuwatteJsRuntime` uses `io.github.dokar3:quickjs-kt:1.1.0`:
-- **Dispatcher**: `Executors.newSingleThreadExecutor { Thread(r, "suwatte-qjs-${sourceInfo.id}").apply { isDaemon = true } }.asCoroutineDispatcher()`
-- **Synchronization**: `vmMutex.withLock` serializes every delegate call.
-- **Timeout & Automatic VM Recovery**: Inside `runDelegateCall`, if `callTimeoutMs > 0L`, the call is wrapped in `withTimeout(callTimeoutMs)`. If a JS call hangs (e.g. an infinite loop or stalled promise), `resetVmAfterFailure()` tears down the wedged QuickJS instance and executor and spins up a fresh one so subsequent calls recover cleanly, then throws `SuwatteRuntimeException`.
-- **Async Host Functions**: Registered via `qjs.asyncFunction(...)` so network calls (`__sk_http`), timers (`__sk_sleep`), and WebView operations (`__sk_wv*`) suspend without blocking the QuickJS thread.
+QuickJS contexts are single-threaded — calling the same VM from two threads at once would crash. `SuwatteJsRuntime` solves this automatically:
 
----
-
-## Bootstrap Process
-
-`ensureBootstrapped()` lazily initializes the VM on the first delegate call:
-
-1. **Create VM**: `QuickJs.create(vmDispatcher)`.
-2. **Install Cheerio Native Bindings**: `JsoupCheerioBridge().install(qjs)` registers `__pb_cheerio_*` functions.
-3. **Install Host Bindings**: `installHostBindings(qjs)` registers HTTP, sleep, store, safe mode, Base64, Crypto, HTML entity decoding, and WebView bindings.
-4. **Evaluate Cheerio JS Shim**: `JsoupCheerioBridge.CHEERIO_JS_SHIM` creates `globalThis.cheerio.load(html)`.
-5. **Evaluate Runtime Polyfills**: `RUNTIME_POLYFILLS_JS` defines `global`/`window`/`self`, `console`, `atob`/`btoa`, `setTimeout`/`setInterval`, `TextEncoder`/`TextDecoder`, `URL`/`URLSearchParams`, `moment`, `crypto-js`, `require()`, `ObjectStore`, `SecureStore`, `Application`, `Crypto`, `HttpHeaders`, `HttpRequest`, `HttpResponse`, `HttpError`, `HttpClient`, `NetworkClient`, error classes, and `WebView` (if `webViewBridge != null`).
-6. **Evaluate Extension Bundle**: Strips leading `"use ..."` directives via regex and evaluates the `.stt` script.
-7. **Evaluate Delegate Bootstrap**: `DELEGATE_BOOTSTRAP_JS` resolves `__sk_delegate` and defines normalization helpers (`__sk_normalizeItem`, `__sk_normalizePagedItemList`, `__sk_normalizeChapter`, `__sk_normalizeContent`, `__sk_normalizeChapterPage`, `__sk_normalizeFilters`).
+1. **Dedicated Thread**: Each runtime creates one daemon thread (`suwatte-qjs-<sourceId>`).
+2. **Mutex Lock**: Every `suspend` method acquires `vmMutex`, so concurrent calls from your UI or coroutines queue up safely.
+3. **Timeout & Auto-Recovery**: If a JS call hangs past `callTimeoutMs` (for example, an infinite loop), `SuwatteJsRuntime` cancels the call, destroys the wedged QuickJS VM (`resetVmAfterFailure()`), and throws `SuwatteRuntimeException`. The next call automatically starts a fresh VM.
 
 ---
 
-## Kotlin Suspend API
+## What Happens on First Call (Bootstrap)
 
-Every JS method returns a normalized JSON string that Kotlin parses into immutable data classes:
-- `__sk_normalizeItem`: Ensures `id`, `title`, `rating`, `context`, etc. are present.
-- `__sk_normalizeChapter`: Normalizes `Date` objects and ISO strings to `dateIso`, `number` defaulting to `-1.0`, and `index`.
-- `__sk_normalizeFilters`: Handles both `@suwatte/toolchain` `PropWrapper` format (`{ select: { props } }`, `{ picker: { props } }`, `{ toggle: ... }`, `{ text: ... }`) and `{ type, props }` format.
+Creating a `SuwatteJsRuntime` is instant — it **does not** parse the JavaScript yet. On your very first `suspend` call (like `getHomePage()`), it lazily runs `ensureBootstrapped()`:
+
+1. Starts a QuickJS VM on the runtime's thread.
+2. Installs native bridges (`HttpClient`, `NetworkClient`, `ObjectStore`, `SecureStore`, `Application`, `Crypto`, `cheerio`, `WebView`, etc.).
+3. Strips any leading `"use httpclient";` / `"use webkit";` directive and evaluates the `.stt` file.
+4. Calls `SourcePackage.bootstrap()` (or wraps `STTPackage.Target` for legacy extensions).
+
+Every call after that reuses the already-warm VM.
 
 ---
 
-## Runtime Lifecycle
+## Runtime Lifecycle (`close`)
+
+`SuwatteJsRuntime` implements `Closeable`. Always close it when finished (or call `manager.closeAll()` on app exit) so its background thread stops:
 
 ```kotlin
-// Manual lifecycle
-val runtime = SuwatteJsRuntime(source, script)
-try {
-    val home = runtime.getHomePage()
-} finally {
-    runtime.close()
-}
-
-// Or via Closeable.use
 SuwatteJsRuntime(source, script).use { runtime ->
-    val results = runtime.search("Solo Leveling")
+    val home = runtime.getHomePage()
 }
 ```
-
-Calling `close()` closes `qjsInstance`, resets `isBootstrapped = false`, closes `vmDispatcher`, and calls `executor.shutdownNow()`.
 
 ---
 
 ## Error Handling
 
-All runtime failures are wrapped in **`SuwatteRuntimeException`**:
+All JavaScript errors and timeouts are thrown as **`SuwatteRuntimeException`**, which includes the `sourceId` and the full JS stack trace:
 
 ```kotlin
-class SuwatteRuntimeException(
-    val sourceId: String,
-    message: String,
-    cause: Throwable? = null
-) : RuntimeException("[$sourceId] $message", cause)
+try {
+    val results = runtime.search("Solo Leveling")
+} catch (e: SuwatteRuntimeException) {
+    println("Source ${e.sourceId} failed: ${e.message}")
+}
 ```
-
-- **JS Exceptions**: Caught in the wrapper async IIFE, reporting `(e.message || String(e)) + "\n" + (e.stack || "")` via `SuwatteRuntimeException(sourceInfo.id, msg)`.
-- **Call Timeouts**: Throws `SuwatteRuntimeException` after resetting the wedged VM (`resetVmAfterFailure()`).
-- **Custom Suwatte Errors**: `SourceError`, `ChapterUnavailableError`, `ChapterLockedError`, `CloudflareError`, `NetworkError`, and `HttpError` preserve their `name` and `message`.
