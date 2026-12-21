@@ -1,4 +1,4 @@
-﻿## Downloader Overview
+## Downloader Overview
 
 `SuwatteChapterDownloader` provides reactive, coroutine-Flow-based offline downloading for both **image-based chapters** (manga/manhwa/comics) and **text-based chapters** (novels).
 

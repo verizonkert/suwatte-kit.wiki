@@ -1,4 +1,4 @@
-﻿## Repository Overview
+## Repository Overview
 
 Suwatte extension repositories are static web directories (often hosted on GitHub Pages or CDNs) containing a JSON index (`sources.json` or `runners.json`), compiled `.stt` files, and source icons. `SuwatteRepoParser` fetches and normalizes both formats into a single `SuwatteCatalog` model.
 
@@ -9,25 +9,25 @@ Suwatte extension repositories are static web directories (often hosted on GitHu
 ### Modern v7 Format (`sources.json`)
 ```
 https://ld3z.github.io/suwatte-sources/
-â”œâ”€â”€ sources.json
-â”œâ”€â”€ sources/
-â”‚   â”œâ”€â”€ mangahub.stt
-â”‚   â””â”€â”€ ...
-â””â”€â”€ assets/
-    â”œâ”€â”€ mangahub.jxl
-    â””â”€â”€ ...
+├── sources.json
+├── sources/
+│   ├── mangahub.stt
+│   └── ...
+└── assets/
+    ├── mangahub.jxl
+    └── ...
 ```
 
 ### Legacy v5/v6 Format (`runners.json`)
 ```
 https://aegir.mantton.com/
-â”œâ”€â”€ runners.json
-â”œâ”€â”€ runners/
-â”‚   â”œâ”€â”€ asurascans.stt
-â”‚   â””â”€â”€ ...
-â””â”€â”€ assets/
-    â”œâ”€â”€ asurascan.png
-    â””â”€â”€ ...
+├── runners.json
+├── runners/
+│   ├── asurascans.stt
+│   └── ...
+└── assets/
+    ├── asurascan.png
+    └── ...
 ```
 
 ---

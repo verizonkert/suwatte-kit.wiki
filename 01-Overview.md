@@ -1,4 +1,4 @@
-﻿## Introduction
+## Introduction
 
 **suwatte-kit** is a lightweight, standalone **Kotlin/JVM and Android** library for discovering, installing, caching, and executing **Suwatte (`.stt`) JavaScript extensions** without requiring the iOS Suwatte application or Node.js.
 
@@ -74,21 +74,21 @@ Suwatte extensions are compiled JavaScript bundles distributed in two generation
 
 ```
 suwatte-kit/
-â”œâ”€â”€ build.gradle.kts                          # Pure Kotlin/JVM library + Maven Publish config
-â”œâ”€â”€ settings.gradle.kts                       # Root project + optional :android-sample include
-â”œâ”€â”€ gradle.properties
-â”œâ”€â”€ LICENSE                                   # Apache License 2.0
-â”œâ”€â”€ README.md
-â””â”€â”€ src/
-    â”œâ”€â”€ main/kotlin/com/suwattekit/
-    â”‚   â”œâ”€â”€ SuwatteModels.kt                  # All @Serializable models, enums, filters, download states
-    â”‚   â”œâ”€â”€ SuwatteRepoParser.kt              # sources.json & runners.json fetcher and parser
-    â”‚   â”œâ”€â”€ SuwatteJsRuntime.kt               # QuickJS VM, polyfills, host bindings, delegate suspend API
-    â”‚   â”œâ”€â”€ SuwatteKitManager.kt              # Local disk storage, runtime cache, install/uninstall
-    â”‚   â”œâ”€â”€ SuwatteChapterDownloader.kt       # Reactive Flow-based page & novel chapter downloader
-    â”‚   â”œâ”€â”€ SuwatteWebViewBridge.kt           # Interface for native WebView session evaluation
-    â”‚   â””â”€â”€ JsoupCheerioBridge.kt             # Jsoup-backed cheerio.load(html) & jQuery traversal
-    â””â”€â”€ test/kotlin/com/suwattekit/
-        â”œâ”€â”€ SuwatteKitTest.kt                 # Unit & integration tests (mock + real repos + WebView)
-        â””â”€â”€ AllSourcesSmokeTest.kt            # Large-scale smoke tests across 140+ extensions
+├── build.gradle.kts                          # Pure Kotlin/JVM library + Maven Publish config
+├── settings.gradle.kts                       # Root project + optional :android-sample include
+├── gradle.properties
+├── LICENSE                                   # Apache License 2.0
+├── README.md
+└── src/
+    ├── main/kotlin/com/suwattekit/
+    │   ├── SuwatteModels.kt                  # All @Serializable models, enums, filters, download states
+    │   ├── SuwatteRepoParser.kt              # sources.json & runners.json fetcher and parser
+    │   ├── SuwatteJsRuntime.kt               # QuickJS VM, polyfills, host bindings, delegate suspend API
+    │   ├── SuwatteKitManager.kt              # Local disk storage, runtime cache, install/uninstall
+    │   ├── SuwatteChapterDownloader.kt       # Reactive Flow-based page & novel chapter downloader
+    │   ├── SuwatteWebViewBridge.kt           # Interface for native WebView session evaluation
+    │   └── JsoupCheerioBridge.kt             # Jsoup-backed cheerio.load(html) & jQuery traversal
+    └── test/kotlin/com/suwattekit/
+        ├── SuwatteKitTest.kt                 # Unit & integration tests (mock + real repos + WebView)
+        └── AllSourcesSmokeTest.kt            # Large-scale smoke tests across 140+ extensions
 ```

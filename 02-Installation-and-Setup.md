@@ -1,4 +1,4 @@
-﻿## Requirements
+## Requirements
 
 | Requirement | Minimum / Target | Notes |
 | :--- | :--- | :--- |
@@ -107,7 +107,7 @@ val manager = SuwatteKitManager(
 
 ## First Integration
 
-A complete minimal workflow â€” fetch a repository, install an extension, browse a home feed, search, inspect a title, and list chapters:
+A complete minimal workflow — fetch a repository, install an extension, browse a home feed, search, inspect a title, and list chapters:
 
 ```kotlin
 import com.suwattekit.SuwatteItemListRequest

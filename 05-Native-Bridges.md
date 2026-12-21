@@ -1,4 +1,4 @@
-﻿## Bridge Overview
+## Bridge Overview
 
 Because QuickJS is a minimal ES2023 JavaScript engine with no built-in networking, DOM, storage, or crypto APIs, `SuwatteJsRuntime` provides a full set of native Kotlin/Java bridges inside `installHostBindings` and `RUNTIME_POLYFILLS_JS`.
 
@@ -32,7 +32,7 @@ All requests serialize into JSON, cross into Kotlin `__sk_http`, execute via OkH
 
 ### Legacy `NetworkClient`
 
-`NetworkClient(builder?)` is also provided for `STTPackage.Target` and v4â€“v6 sources:
+`NetworkClient(builder?)` is also provided for `STTPackage.Target` and v4–v6 sources:
 - Accepts a `NetworkClientBuilder` (or plain object with `headers`, `cookies`, `timeout`, `statusValidator`, `requestTransformers`, `responseTransformers`).
 - Exposes `get(url, cfg)`, `post(url, cfg)`, and `request(req)` returning `{ data, status, headers, request }`.
 - Throws `NetworkError` when `statusValidator` (or default `200..299`) fails.
@@ -46,9 +46,9 @@ All requests serialize into JSON, cross into Kotlin `__sk_http`, execute via OkH
 - **Query Params**: Merges `clientConfig.params` and `input.params`; OkHttp appends scalar values and expands arrays into repeated query parameters.
 - **Cookies**: Concatenates `clientConfig.cookies` and `input.cookies` into the `Cookie` header.
 - **Body**:
-  - `Uint8Array` â†’ Base64-encoded (`bodyB64`) and sent as raw binary bytes.
-  - `string` â†’ Sent as UTF-8 (`bodyText`).
-  - Plain JS object â†’ Serialized with `JSON.stringify` and sets `Content-Type: application/json` if not already present.
+  - `Uint8Array` → Base64-encoded (`bodyB64`) and sent as raw binary bytes.
+  - `string` → Sent as UTF-8 (`bodyText`).
+  - Plain JS object → Serialized with `JSON.stringify` and sets `Content-Type: application/json` if not already present.
 - **User-Agent**: Automatically falls back to `SuwatteJsRuntime.DEFAULT_USER_AGENT` if no `User-Agent` header is set.
 
 ---
@@ -106,9 +106,9 @@ Request interceptors run sequentially before `__sk_http`; response interceptors 
 ## ObjectStore
 
 `ObjectStore` (`STTStore("os")`) stores JSON-serialized values in `objectStore: MutableMap<String, String>`:
-- `await ObjectStore.get(key)` â†’ `unknown | null`
-- `await ObjectStore.set(key, value)` â†’ `void`
-- `await ObjectStore.remove(key)` â†’ `void`
+- `await ObjectStore.get(key)` → `unknown | null`
+- `await ObjectStore.set(key, value)` → `void`
+- `await ObjectStore.remove(key)` → `void`
 - Typed assertions (throw if stored type mismatches):
   - `await ObjectStore.string(key)`
   - `await ObjectStore.boolean(key)`
@@ -127,11 +127,11 @@ Request interceptors run sequentially before `__sk_http`; response interceptors 
 ## Application
 
 `globalThis.Application` implements `STTApplication`:
-- `getContentIntent()` â†’ `{ isSafeModeEnabled: boolean }`
-- `getAppInfo()` â†’ `{ version: "7.2.1", build: 12, platform: "iOS", deviceClass: "phone", features: ["contentIntent", "setupState", "searchScopes", "appInfo", "preferredLanguages", "networkState", "sourceErrors"] }`
-- `supports(feature)` â†’ `Promise<boolean>`
-- `getPreferredLanguages()` â†’ `["en"]`
-- `getNetworkState()` â†’ `{ isConstrained: false, isExpensive: false }`
+- `getContentIntent()` → `{ isSafeModeEnabled: boolean }`
+- `getAppInfo()` → `{ version: "7.2.1", build: 12, platform: "iOS", deviceClass: "phone", features: ["contentIntent", "setupState", "searchScopes", "appInfo", "preferredLanguages", "networkState", "sourceErrors"] }`
+- `supports(feature)` → `Promise<boolean>`
+- `getPreferredLanguages()` → `["en"]`
+- `getNetworkState()` → `{ isConstrained: false, isExpensive: false }`
 
 ---
 
@@ -150,7 +150,7 @@ Request interceptors run sequentially before `__sk_http`; response interceptors 
 
 Supports legacy and modern bundles that import `crypto-js`:
 - `CryptoJS.MD5(data)` & `CryptoJS.SHA256(data)`
-- `CryptoJS.AES.decrypt(cipherInput, keyInput, cfg)` â€” supports both raw key/IV `WordArray`s and passphrase strings with OpenSSL `Salted__` header + `EVP_BytesToKey` (MD5 32-byte key + 16-byte IV).
+- `CryptoJS.AES.decrypt(cipherInput, keyInput, cfg)` — supports both raw key/IV `WordArray`s and passphrase strings with OpenSSL `Salted__` header + `EVP_BytesToKey` (MD5 32-byte key + 16-byte IV).
 - `CryptoJS.enc.Utf8`, `CryptoJS.enc.Base64`, `CryptoJS.enc.Hex` (`parse` and `stringify`).
 
 ### Additional Built-in Shims

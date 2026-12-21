@@ -1,4 +1,4 @@
-﻿## Installation Issues
+## Installation Issues
 
 | Symptom | Cause | Solution |
 | :--- | :--- | :--- |
@@ -52,7 +52,7 @@
 No. The core library is pure Kotlin/JVM (`kotlin("jvm")`) and runs on Android, desktop JVM, and server JVM.
 
 **Q: Which Suwatte repositories work out of the box?**
-Any `sources.json` (v7) or `runners.json` (v5/v6) repository â€” including `ld3z/suwatte-sources`, `bergelmir.mantton.com`, `aegir.mantton.com`, and `plehxh.github.io/mdot-suwa/`.
+Any `sources.json` (v7) or `runners.json` (v5/v6) repository — including `ld3z/suwatte-sources`, `bergelmir.mantton.com`, `aegir.mantton.com`, and `plehxh.github.io/mdot-suwa/`.
 
 **Q: Why do some text-only sources (like Archive of Our Own) have blank covers?**
 Text/novel works on those sites do not have cover artwork (`coverImage` is empty). Render a fallback placeholder icon when `coverImage.isNullOrBlank()`.

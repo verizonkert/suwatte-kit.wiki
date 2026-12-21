@@ -1,4 +1,4 @@
-﻿## Development Setup
+## Development Setup
 
 1. Install **JDK 17** (`jvmToolchain(17)`).
 2. Clone the repository:
