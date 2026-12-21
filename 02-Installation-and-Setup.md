@@ -11,7 +11,7 @@
 
 ## Installation
 
-### 1. Local Maven (`publishToMavenLocal`)
+### Local Maven (`publishToMavenLocal`)
 
 Clone the repository and publish `com.github.verizonkert:suwatte-kit:0.1.0` to `~/.m2/repository`:
 
@@ -21,9 +21,7 @@ cd suwatte-kit
 ./gradlew publishToMavenLocal
 ```
 
-### 2. JitPack (GitHub Tag)
-
-The repository is tagged at `v0.1.0` (`https://github.com/verizonkert/suwatte-kit.git`), so you can also consume it via JitPack:
+Then add `mavenLocal()` to `settings.gradle.kts`:
 
 ```kotlin
 dependencyResolutionManagement {
@@ -32,7 +30,6 @@ dependencyResolutionManagement {
         mavenLocal()
         mavenCentral()
         google()
-        maven { url = uri("https://jitpack.io") }
     }
 }
 ```
@@ -45,11 +42,7 @@ Add the dependency to your app or module `build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    // From publishToMavenLocal():
     implementation("com.github.verizonkert:suwatte-kit:0.1.0")
-
-    // Or via JitPack:
-    // implementation("com.github.verizonkert:suwatte-kit:v0.1.0")
 }
 ```
 
