@@ -1,6 +1,4 @@
-# 06. Extension Management
-
-## Manager Overview
+﻿## Manager Overview
 
 `SuwatteKitManager` is the high-level lifecycle manager for installing, persisting, discovering, caching, loading, and uninstalling Suwatte `.stt` extensions inside a local `java.io.File` directory.
 
@@ -93,9 +91,9 @@ manager.closeAll()
 ## Extension Cache
 
 `SuwatteKitManager` maintains three thread-safe `ConcurrentHashMap` caches:
-- `runtimeCache: ConcurrentHashMap<String, SuwatteJsRuntime>` — One live VM per `sourceId`.
-- `objectStores: ConcurrentHashMap<String, ConcurrentHashMap<String, String>>` — Persists `ObjectStore` data across runtime reloads in the same process.
-- `secureStores: ConcurrentHashMap<String, ConcurrentHashMap<String, String>>` — Persists `SecureStore` data across runtime reloads in the same process.
+- `runtimeCache: ConcurrentHashMap<String, SuwatteJsRuntime>` â€” One live VM per `sourceId`.
+- `objectStores: ConcurrentHashMap<String, ConcurrentHashMap<String, String>>` â€” Persists `ObjectStore` data across runtime reloads in the same process.
+- `secureStores: ConcurrentHashMap<String, ConcurrentHashMap<String, String>>` â€” Persists `SecureStore` data across runtime reloads in the same process.
 
 ---
 
@@ -105,13 +103,13 @@ Source IDs are sanitized with `sourceId.replace(Regex("[^a-zA-Z0-9._-]"), "_")`:
 
 ```
 <extensionsDir>/
-├── en.ldez.mangahub/
-│   ├── metadata.json
-│   └── source.stt
-├── all.mangadot.net/
-│   ├── metadata.json
-│   └── source.stt
-└── asurascans/
-    ├── metadata.json
-    └── source.stt
+â”œâ”€â”€ en.ldez.mangahub/
+â”‚   â”œâ”€â”€ metadata.json
+â”‚   â””â”€â”€ source.stt
+â”œâ”€â”€ all.mangadot.net/
+â”‚   â”œâ”€â”€ metadata.json
+â”‚   â””â”€â”€ source.stt
+â””â”€â”€ asurascans/
+    â”œâ”€â”€ metadata.json
+    â””â”€â”€ source.stt
 ```

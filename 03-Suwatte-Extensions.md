@@ -1,6 +1,4 @@
-# 03. Suwatte Extensions
-
-## Extension Overview
+﻿## Extension Overview
 
 Suwatte extensions are compiled JavaScript bundles distributed with the `.stt` extension. Unlike Mihon APKs (native Android DEX bytecode), Suwatte extensions are platform-independent JavaScript programs designed to run inside an embedded JS engine (JavaScriptCore on iOS/macOS, or QuickJS in `suwatte-kit`).
 
@@ -11,8 +9,8 @@ Suwatte extensions are compiled JavaScript bundles distributed with the `.stt` e
 A compiled `.stt` file is a self-contained IIFE/CommonJS bundle. Depending on which Suwatte SDK era built it, it contains:
 
 1. **Optional Leading Directives**:
-   - `"use httpclient";` — Standard HTTP-based extension.
-   - `"use webkit";` — Extension that requires native WebView evaluation (`globalThis.WebView`).
+   - `"use httpclient";` â€” Standard HTTP-based extension.
+   - `"use webkit";` â€” Extension that requires native WebView evaluation (`globalThis.WebView`).
 2. **Bundled Dependencies**: Helper modules, constants, parsers, GraphQL queries, and polyfills (e.g., `process` / `Buffer` shims from `esbuild`).
 3. **External `require()` Calls** (primarily in legacy Browserify bundles): `cheerio`, `moment`, `he`, `crypto-js`, `@suwatte/daisuke`.
 4. **Exported Entry Point**: Either `SourcePackage` (v7) or `STTPackage` (v5/v6).

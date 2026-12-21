@@ -1,6 +1,4 @@
-# 10. Models & Data Structures
-
-All core models live in `com.suwattekit.SuwatteModels.kt` (and `SuwatteWebViewResponse` in `SuwatteWebViewBridge.kt`). Most models are marked `@Serializable` with `kotlinx.serialization.Serializable` for easy persistence in host applications.
+﻿All core models live in `com.suwattekit.SuwatteModels.kt` (and `SuwatteWebViewResponse` in `SuwatteWebViewBridge.kt`). Most models are marked `@Serializable` with `kotlinx.serialization.Serializable` for easy persistence in host applications.
 
 ---
 
@@ -29,9 +27,9 @@ All core models live in `com.suwattekit.SuwatteModels.kt` (and `SuwatteWebViewRe
 ### `SuwatteCatalogSource`
 | Field | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `id` | `String` | — | Unique variant/source ID (e.g. `en.ldez.mangahub`). |
-| `name` | `String` | — | Display name. |
-| `version` | `String` | — | Version string. |
+| `id` | `String` | â€” | Unique variant/source ID (e.g. `en.ldez.mangahub`). |
+| `name` | `String` | â€” | Display name. |
+| `version` | `String` | â€” | Version string. |
 | `website` | `String` | `""` | Target website URL. |
 | `languages` | `List<String>` | `emptyList()` | BCP-47 / language codes. |
 | `rating` | `SuwatteContentRating` | `UNKNOWN` | Content rating. |
@@ -125,7 +123,7 @@ Full title metadata including `title`, `coverImage`, `bannerImage`, `artworks`, 
 ### `SuwatteChapter`
 | Field | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `id` | `String` | — | Chapter identifier. |
+| `id` | `String` | â€” | Chapter identifier. |
 | `index` | `Int` | `0` | 0-based order index. |
 | `number` | `Double` | `-1.0` | Chapter number (`-1.0` if unknown). |
 | `volume` | `Double?` | `null` | Optional volume number. |

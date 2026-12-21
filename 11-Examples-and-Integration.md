@@ -1,6 +1,4 @@
-# 11. Examples & Integration
-
-## Basic Example
+﻿## Basic Example
 
 ```kotlin
 import com.suwattekit.SuwatteKitManager

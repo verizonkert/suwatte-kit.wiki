@@ -1,6 +1,4 @@
-# 04. JavaScript Runtime
-
-## Runtime Overview
+﻿## Runtime Overview
 
 `SuwatteJsRuntime` wraps an isolated **QuickJS** virtual machine (`com.dokar.quickjs.QuickJs`) for a single Suwatte extension. Because QuickJS contexts are not thread-safe, every `SuwatteJsRuntime` confines all VM creation, evaluation, and disposal to a dedicated single-thread executor and guards every call with a coroutine `Mutex`.
 

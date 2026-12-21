@@ -1,6 +1,4 @@
-# 08. Source API Reference
-
-Every method on `SuwatteJsRuntime` is a `suspend` function executed inside the VM's `Mutex` and single-thread QuickJS dispatcher.
+﻿Every method on `SuwatteJsRuntime` is a `suspend` function executed inside the VM's `Mutex` and single-thread QuickJS dispatcher.
 
 ---
 
@@ -68,10 +66,10 @@ suspend fun getSearchResults(request: SuwatteSearchRequest, page: Int = 1): Suwa
 suspend fun search(query: String, page: Int = 1): SuwattePagedItemList
 ```
 Serializes `SuwatteFilterValue` entries into the exact JS payload expected by Suwatte:
-- `Toggle(v)` → `boolean`
-- `Picker(id)` → `string`
-- `Text(v)` → `string`
-- `Select(include, exclude)` → `{ include: string[], exclude: string[] }`
+- `Toggle(v)` â†’ `boolean`
+- `Picker(id)` â†’ `string`
+- `Text(v)` â†’ `string`
+- `Select(include, exclude)` â†’ `{ include: string[], exclude: string[] }`
 
 ---
 
